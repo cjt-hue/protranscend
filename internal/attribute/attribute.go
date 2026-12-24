@@ -528,7 +528,7 @@ func (a *analyzer) analyze(c *model.Change, cands []*candidate) *Result {
 	if w != nil && !brokered {
 		return a.direct(res, w, chain)
 	}
-	if r := a.byCommand(res, c, w); r != nil {
+	if r := a.byCommand(res, c, w, cands); r != nil {
 		return r
 	}
 	if r := a.windows(res, targets, signer); r != nil {
@@ -659,7 +659,7 @@ func short(s string) string {
 }
 
 // byCommand 处理系统代为写入的情况：写入前几秒内，有没有运行过提到这个名字的命令。
-func (a *analyzer) byCommand(res *Result, c *model.Change, w *store.Write) *Result {
+func (a *analyzer) byCommand(res *Result, c *model.Change, w *store.Write, cands []*candidate) *Result {
 	if w == nil {
 		return nil
 	}
@@ -679,6 +679,13 @@ func (a *analyzer) byCommand(res *Result, c *model.Change, w *store.Write) *Resu
 			res.Source, res.Group, res.Level, res.Score = model.WinBase(p.Image), "proc:"+p.GUID, Medium, scoreCommand
 			res.Evidence = []Evidence{{Kind: "command", Score: scoreCommand,
 				Text: fmt.Sprintf("由系统进程 %s 代为写入；几秒前刚运行过提到它的命令 %s", model.WinBase(w.Image), short(p.Command))}}
+			// 执行命令的如果是某个软件自带的工具，就归给那个软件。
+			for _, cd := range cands {
+				if _, d := inside([]string{p.Image}, cd.dirs); d != "" {
+					res.Source, res.Group = cd.name, cd.group
+					break
+				}
+			}
 			return res
 		}
 	}
