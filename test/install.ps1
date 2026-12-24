@@ -22,6 +22,10 @@ Check 'PATH 已加入' ((UserPath).Split(';') -contains $dir)
 Check 'PATH 类型不变' ($k0 -eq 'None' -or (UserPathKind) -eq $k0)
 if ($Enhanced) { Check '计划任务已创建' (Get-ScheduledTask whodid -ErrorAction SilentlyContinue) }
 else { Check '自启项已创建' ((Get-ItemProperty $run).whodid -like '*whodidw.exe" watch') }
+$lnk = "$([Environment]::GetFolderPath('Programs'))\whodid 急救.lnk"
+$appPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\whodid.exe'
+Check '急救入口：开始菜单快捷方式' ((Test-Path $lnk) -and (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -eq "$dir\whodid.exe")
+Check '急救入口：App Paths' ((Get-ItemProperty $appPath).'(default)' -eq "$dir\whodid.exe")
 $sw = [Diagnostics.Stopwatch]::StartNew()
 do { Start-Sleep 1; & $Whodid log 2>$null | Out-Null } while ($LASTEXITCODE -and $sw.Elapsed.TotalSeconds -lt 90)
 Write-Host ("安装后 {0:n0} 秒完成首次记录" -f $sw.Elapsed.TotalSeconds)
@@ -41,6 +45,11 @@ if ($Enhanced) {
 }
 & $Whodid watch | Out-Host
 Check '不能重复启动后台记录' ($LASTEXITCODE -ne 0)
+$oldPath = $env:PATH; $env:PATH = ''
+$out = '' | & "$dir\whodid.exe" rescue 2>&1 | Out-String
+$env:PATH = $oldPath
+Write-Host $out
+Check 'PATH 全空时急救命令仍能列出改动' ($out -match 'WHODID_BG')
 $proc = Get-Process whodidw
 Write-Host ("后台内存 {0:n1} MB，累计 CPU {1:n2} 秒" -f ($proc.PrivateMemorySize64 / 1MB), $proc.CPU)
 
@@ -55,6 +64,7 @@ if ($Enhanced) {
     & $Whodid sysmon off | Out-Host
     Check 'Sysmon 已停用' ($LASTEXITCODE -eq 0 -and -not (Get-Service Sysmon -ErrorAction SilentlyContinue))
 }
+Check '急救入口已删除' (-not (Test-Path $lnk) -and -not (Test-Path $appPath))
 Check '数据仍保留' (Test-Path "$env:LOCALAPPDATA\whodid\whodid.db")
 & $Whodid purge --yes | Out-Host
 Check '清空数据' (-not (Test-Path "$env:LOCALAPPDATA\whodid\whodid.db"))

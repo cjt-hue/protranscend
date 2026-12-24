@@ -82,6 +82,11 @@ func Install(enhanced bool, say func(string)) error {
 		return fmt.Errorf("加入 PATH: %w", err)
 	}
 	say("已加入用户 PATH，新开的终端可以直接输入 whodid")
+	if err := addRescue(dir); err != nil {
+		say("注意：没能建急救入口：" + err.Error())
+	} else {
+		say("开始菜单里有“whodid 急救”；PATH 坏了时也可以按 Win+R 输入 whodid rescue")
+	}
 
 	quiet := filepath.Join(dir, quietExe)
 	if enhanced {
@@ -130,6 +135,9 @@ func Uninstall(say func(string)) error {
 		if err := run("schtasks", "/delete", "/f", "/tn", taskName); err != nil {
 			return err
 		}
+	}
+	if err := removeRescue(); err != nil {
+		return err
 	}
 	if err := deleteRun(); err != nil {
 		return err

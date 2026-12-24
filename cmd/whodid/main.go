@@ -42,6 +42,7 @@ AI 改了什么
   whodid show 42             查看一条变化的全部细节
 
 撤销（会先说明后果，由你确认）
+  whodid rescue              电脑突然不对劲时用：列出最近改过的设置，挑选撤销
   whodid revert 42 43        按编号撤销
   whodid revert Anaconda     列出某个软件或 AI 工具造成的变化，挑选后撤销
   whodid point               建一个系统还原点；增强模式下 AI 工具启动时会自动建（whodid point off 可关闭）
@@ -225,6 +226,8 @@ func run(args []string, out, warn io.Writer) error {
 		})
 	case "revert":
 		return a.revert(console())
+	case "rescue":
+		return a.rescue(console())
 	case "checkup":
 		if len(a.args) > 0 {
 			return errors.New("checkup 不需要其他参数，可以加 --since 30d 或 --all")
