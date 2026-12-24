@@ -39,6 +39,15 @@ Check 'cmd：记得原来的位置' ($a.steps[0].before.path -eq $git) $a.steps[
 Check 'cmd：原因是系统 PATH' ($a.steps[0].causes.Count -eq 1 -and $a.steps[0].causes[0].change.key -eq 'system\PATH')
 & $Whodid cmd git | Out-Host
 
+# AI 接口：以 MCP 客户端的身份连接并提问
+go build -o "$w\mcpcall.exe" (Join-Path $PSScriptRoot 'mcpcall')
+$t = Measure-Command { $ans = (& "$w\mcpcall.exe" $Whodid trace_command command=git) -join "`n" }
+Write-Host ("AI 接口回答用时 {0:n2} 秒：`n{1}" -f $t.TotalSeconds, $ans)
+Check 'AI 接口：能查出原因' ($LASTEXITCODE -eq 0 -and $ans.Contains('系统 PATH 新增') -and $ans.Contains('之前：git →'))
+Check 'AI 接口：不含用户目录' (-not $ans.Contains($env:USERPROFILE) -and -not $ans.Contains('RUNNER~1'))
+$ans = (& "$w\mcpcall.exe" $Whodid recent_changes since=1h) -join "`n"
+Check 'AI 接口：能列出最近变化' ($ans.Contains('e2edemo') -and -not $ans.Contains('abcdef123'))
+
 $log = Json log --since 1h
 $log | ConvertTo-Json -Depth 20 | Set-Content "$w\log.json"
 $all = @($log.entries)

@@ -208,3 +208,23 @@ func StopWatch() error {
 	}
 	return errors.New("后台记录没有按时退出")
 }
+
+// HomeDirs 返回用户目录的完整写法和 8.3 短写法。
+func HomeDirs() []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	out := []string{home}
+	long, err := windows.UTF16PtrFromString(home)
+	if err != nil {
+		return out
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	if n, err := windows.GetShortPathName(long, &buf[0], uint32(len(buf))); err == nil && n > 0 && int(n) < len(buf) {
+		if short := windows.UTF16ToString(buf[:n]); short != home {
+			out = append(out, short)
+		}
+	}
+	return out
+}

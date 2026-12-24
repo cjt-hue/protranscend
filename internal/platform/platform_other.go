@@ -27,3 +27,5 @@ func Uninstall(func(string)) error                       { return errWindows }
 func SysmonOn(func(string)) (bool, error)                { return false, errWindows }
 func SysmonOff(func(string)) error                       { return errWindows }
 func SysmonState() string                                { return "" }
+
+func HomeDirs() []string { return nil }

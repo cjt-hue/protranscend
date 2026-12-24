@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/cjt-hue/protranscend/internal/engine"
 	"github.com/cjt-hue/protranscend/internal/model"
 	"github.com/cjt-hue/protranscend/internal/platform"
@@ -36,6 +38,9 @@ const usage = `whodid：电脑突然不对劲时，查出是哪次改动造成�
   whodid mark "一切正常"      记下一个正常的时刻
   whodid diff "一切正常"      和那个时刻相比，现在有什么不同（也可以写时间）
 
+给 AI 用
+  whodid mcp                 启动 MCP 服务，由 AI 软件调用，不需要手动运行
+
 记录
   whodid snap                立即记录一次
   whodid install             安装并在登录后自动记录（加 --enhanced 可查到具体进程，需要管理员）
@@ -48,7 +53,7 @@ const usage = `whodid：电脑突然不对劲时，查出是哪次改动造成�
 `
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
@@ -59,12 +64,13 @@ func main() {
 
 type app struct {
 	out     io.Writer
+	warn    io.Writer // 提示和警告，与结果分开
 	jsonOut bool
 	all     bool
 	args    []string
 }
 
-func run(args []string, out io.Writer) error {
+func run(args []string, out, warn io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprint(out, usage)
 		return nil
@@ -72,7 +78,7 @@ func run(args []string, out io.Writer) error {
 	name := args[0]
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	a := &app{out: out}
+	a := &app{out: out, warn: warn}
 	fs.BoolVar(&a.jsonOut, "json", false, "")
 	fs.BoolVar(&a.all, "all", false, "")
 	since := fs.String("since", "3d", "")
@@ -208,6 +214,8 @@ func run(args []string, out io.Writer) error {
 		})
 	case "watch":
 		return a.watch()
+	case "mcp":
+		return serveMCP(context.Background(), &mcp.StdioTransport{})
 	case "install":
 		return a.install(*enhanced)
 	case "uninstall":
@@ -278,7 +286,7 @@ func (a *app) withDB(need string, f func(*query.DB, engine.System) error) error 
 		if o, err := a.snap(s, sys, "倒查"); err != nil {
 			return err
 		} else if o.Baseline {
-			fmt.Fprintln(os.Stderr, "提示：这是第一次记录，只能看到现在的状态；以后的变化才能倒查")
+			fmt.Fprintln(a.warn, "提示：这是第一次记录，只能看到现在的状态；以后的变化才能倒查")
 		}
 		d, err := a.load(s)
 		if err != nil {
@@ -296,7 +304,7 @@ func (a *app) snap(s *store.Store, sys engine.System, reason string) (*engine.Ou
 		return nil, err
 	}
 	for _, w := range o.Warnings {
-		fmt.Fprintln(os.Stderr, "注意：", w)
+		fmt.Fprintln(a.warn, "注意：", w)
 	}
 	return o, nil
 }
