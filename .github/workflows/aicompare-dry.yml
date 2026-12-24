@@ -1,0 +1,17 @@
+# 对比实验空跑：假模型，不用密钥，不花钱。
+name: 对比实验空跑
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['test/aicompare.ps1', 'test/aiagent/**', 'test/faultset.ps1', '.github/workflows/aicompare-dry.yml']
+permissions: { contents: read }
+jobs:
+  dry:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - { run: ./build.ps1, shell: pwsh }
+      - { run: './test/aicompare.ps1 -Dry -Only 1,20', shell: pwsh }

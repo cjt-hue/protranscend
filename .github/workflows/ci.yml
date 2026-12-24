@@ -1,0 +1,50 @@
+name: 测试
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  unit:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - run: go vet ./...
+      - run: go test ./...
+      - if: runner.os == 'Windows'
+        run: go test -v -run Stable ./internal/collect
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [e2e.ps1, e2e.ps1 -Sysmon, ai.ps1, ai.ps1 -Sysmon, checkup.ps1, install.ps1, install.ps1 -Enhanced]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - run: ./build.ps1
+        shell: pwsh
+      - run: ./test/${{ matrix.script }}
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: matrix.script == 'e2e.ps1'
+        with: { name: whodid-windows-x64, path: dist }
+  # 系统还原只有桌面版 Windows 才有，所以用 Windows 11 的机器测试。
+  windows11:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - run: ./build.ps1
+        shell: pwsh
+      - run: ./test/point.ps1
+        shell: pwsh

@@ -1,0 +1,26 @@
+# 对比实验正式运行：会调用付费模型。只有改动 test/aicompare.run 时触发。
+# 这个文件里写两行：要调用模型的故障编号（逗号分隔），和花费上限（美元）。
+name: 对比实验
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['test/aicompare.run']
+permissions: { contents: read }
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - { run: ./build.ps1, shell: pwsh }
+      - run: |
+          $only, $budget = Get-Content test/aicompare.run
+          ./test/aicompare.ps1 -Only ([int[]]($only -split ',')) -Budget ([double]$budget)
+        shell: pwsh
+        env: { MODEL_API_KEY: '${{ secrets.MODEL_API_KEY }}' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: aicompare, path: aicompare.jsonl }

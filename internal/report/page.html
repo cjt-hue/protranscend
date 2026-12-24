@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>whodid</title>
+<style>
+:root{--bg:#EEF1F6;--card:#fff;--side:#F8F9FB;--ink:#1B1B1F;--soft:#5E6068;--line:#E3E5EA;--blue:#0062B8;--red:#B9271C;--redbg:#FDF0EE;--green:#0F6B45;--mono:"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px/1.6 "Segoe UI","Microsoft YaHei UI","Noto Sans SC",sans-serif;background:var(--bg);color:var(--ink);display:grid;grid-template-columns:220px minmax(0,1fr) 330px;min-height:100vh}
+nav{padding:22px 14px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh}
+nav h1{font-size:19px;padding:0 12px 18px}
+nav button{display:flex;justify-content:space-between;font:inherit;color:inherit;background:none;border:0;border-radius:6px;padding:9px 12px;cursor:pointer;text-align:left;position:relative}
+nav button.on{background:#fff;font-weight:700}
+nav button.on:before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:3px;background:var(--blue)}
+nav button span{color:var(--soft);font-weight:400}
+nav p{margin-top:auto;padding:0 12px;color:var(--soft);font-size:13px}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+main{padding:30px 26px 40px 14px}
+h2{font-size:30px;line-height:1.45;font-weight:700;text-wrap:balance}
+.lead{color:var(--soft);margin:6px 0 20px;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px 22px;margin-bottom:14px}
+h3{font-size:15px;margin-bottom:10px}
+.tiles{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.tiles span{background:var(--redbg);color:var(--red);border-radius:6px;padding:7px 18px;font-weight:700}
+.diff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;font:13.5px/27px var(--mono)}
+.diff>div{background:#F7F8FA;border-radius:6px;padding:10px 0}
+.diff b{display:block;font:700 13px/24px "Segoe UI","Microsoft YaHei UI",sans-serif;padding:0 14px 4px}
+.diff p{padding:0 14px;overflow-wrap:anywhere}
+.gone{background:var(--redbg);color:var(--red)}.new{background:#E8F5EE;color:var(--green)}
+ul{list-style:none}
+.why li{padding:3px 0 3px 20px;position:relative;overflow-wrap:anywhere}
+.why li:before{content:"";position:absolute;left:3px;top:12px;width:7px;height:7px;border-radius:50%;background:var(--blue)}
+.fix{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+code{font:14px var(--mono);background:#F2F4F8;border-radius:6px;padding:5px 12px}
+.copy{font:inherit;background:var(--blue);color:#fff;border:0;border-radius:5px;padding:6px 18px;cursor:pointer}
+.soft{color:var(--soft);font-size:13px}
+aside{background:var(--side);border-left:1px solid var(--line);padding:30px 22px}
+aside h3{margin-top:4px}
+.tl{margin-bottom:28px}
+.row{display:grid;grid-template-columns:86px minmax(0,1fr);padding:9px 8px;border-radius:6px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.row time{color:var(--soft);font-variant-numeric:tabular-nums;font-size:13px}
+.row small{display:block;color:var(--soft);font-size:12.5px}
+.row.bad{background:var(--redbg)}.row.bad time{color:var(--red);font-weight:700}
+.row code{font-size:12.5px;padding:1px 7px}
+.finding{padding:8px 0 8px 16px;border-left:3px solid #B97A00;margin-bottom:12px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.finding.serious{border-color:var(--red)}
+.finding small{display:block;color:var(--soft);font-size:12.5px}
+section[hidden],aside[hidden]{display:none}
+body.wide main{grid-column:2/4;max-width:920px}
+@media (max-width:1100px){body{grid-template-columns:180px minmax(0,1fr)}aside{grid-column:2}body.wide main{grid-column:2}}
+@media (max-width:700px){body{display:block}nav{position:static;height:auto}main{padding:14px}.diff{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<nav>
+<h1>whodid</h1>
+<button data-view="what" class="on">出了什么事</button>
+<button data-view="timeline">时间线 <span>{{.TimelineN}}</span></button>
+<button data-view="ai">AI 改动 <span>{{.AIN}}</span></button>
+<button data-view="check">电脑体检 <span>{{len .Findings}}</span></button>
+<p>生成于 {{.Made}}<br>只能查看，不会改动电脑</p>
+</nav>
+<main>
+<section id="what">
+<h2>{{.Headline}}</h2>
+<p class="lead">{{.Lead}}</p>
+{{if .Broken}}<div class="tiles">{{range .Broken}}<span>{{.}}</span>{{end}}</div>{{end}}
+{{if .DiffTitle}}<div class="card"><h3>{{.DiffTitle}}</h3><div class="diff">
+<div><b>{{.BeforeHead}}</b>{{range .Before}}<p class="{{.Class}}">{{.Text}}</p>{{end}}</div>
+<div><b>{{.AfterHead}}</b>{{range .After}}<p class="{{.Class}}">{{.Text}}</p>{{end}}</div>
+</div></div>{{end}}
+{{if .Why}}<div class="card why"><h3>{{.WhyTitle}}</h3><ul>{{range .Why}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+{{if .Command}}<div class="card fix"><code>{{.Command}}</code><button class="copy" data-copy="{{.Command}}">复制命令</button><span class="soft">在终端执行，会先预览，你确认后才恢复</span></div>{{end}}
+</section>
+<section id="timeline" hidden>
+<h2>最近 7 天的变化</h2>
+<p class="lead">从 {{.Since}} 开始记录，更早的查不到。</p>
+{{range .Timeline}}<div class="card"><h3>{{.Title}} <span class="soft">{{.Note}}</span></h3>{{range .Lines}}{{template "row" .}}{{end}}</div>{{else}}<div class="card">这段时间没有记录到变化。</div>{{end}}
+</section>
+<section id="ai" hidden>
+<h2>AI 工具改过什么</h2>
+<p class="lead">最近 7 天。只列出有证据的，只是时间接近的不算在它头上。</p>
+{{range .AI}}<div class="card"><h3>{{.Title}}</h3><p class="soft">{{.Note}}</p>{{range .Lines}}{{template "row" .}}{{end}}</div>{{else}}<div class="card">没有发现 AI 工具造成的变化。</div>{{end}}
+</section>
+<section id="check" hidden>
+<h2>电脑体检</h2>
+<p class="lead">现在环境里的问题，以及 Windows 日志里以前报过的错误。</p>
+<div class="card">{{range .Findings}}{{template "finding" .}}{{else}}没有发现需要处理的问题。{{end}}</div>
+</section>
+</main>
+<aside>
+<h3>最近 3 天的改动</h3>
+<div class="tl">{{range .Recent}}<div class="row{{if .Bad}} bad{{end}}"><time>{{.Time}}</time><span>{{.Text}}{{if .Who}}<small>{{.Who}}</small>{{end}}</span></div>{{else}}<p class="soft">没有改动。</p>{{end}}</div>
+<h3>体检发现</h3>
+{{range $i, $f := .Findings}}{{if lt $i 3}}<p class="finding {{$f.Level}}">{{$f.Title}}<small>{{$f.Note}}</small></p>{{end}}{{else}}<p class="soft">没有发现问题。</p>{{end}}
+</aside>
+<script>
+const show = name => {
+  document.querySelectorAll('main section').forEach(s => s.hidden = s.id !== name);
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === name));
+  document.querySelector('aside').hidden = name !== 'what';
+  document.body.classList.toggle('wide', name !== 'what');
+  scrollTo(0, 0);
+};
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', () =>
+  navigator.clipboard.writeText(b.dataset.copy).then(() => b.textContent = '已复制', () => b.textContent = '请手动选中复制')));
+if (location.hash) show(location.hash.slice(1));
+</script>
+</body>
+</html>
+{{define "row"}}<div class="row{{if .Bad}} bad{{end}}"><time>{{.Time}}</time><span>{{.Text}}{{if .Who}}<small>{{.Who}}</small>{{end}}{{if .Fix}}<small>撤销：<code>{{.Fix}}</code></small>{{end}}</span></div>{{end}}
+{{define "finding"}}<div class="finding {{.Level}}">{{.Title}}{{if .Note}}<small>{{.Note}}</small>{{end}}{{range .Items}}<small>{{.}}</small>{{end}}</div>{{end}}

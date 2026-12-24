@@ -1,0 +1,52 @@
+<!-- whodid 使用的 Sysmon 配置：只记录进程启动，以及少数关键位置的写入。 -->
+<Sysmon schemaversion="4.50">
+  <HashAlgorithms>SHA256</HashAlgorithms>
+  <CheckRevocation>false</CheckRevocation>
+  <DnsLookup>false</DnsLookup>
+  <EventFiltering>
+    <RuleGroup groupRelation="or"><ProcessCreate onmatch="exclude"/></RuleGroup>
+    <RuleGroup groupRelation="or"><ProcessTerminate onmatch="include"/></RuleGroup>
+    <RuleGroup groupRelation="or"><FileCreateTime onmatch="include"/></RuleGroup>
+    <RuleGroup groupRelation="or">
+      <FileCreate onmatch="include">
+        <TargetFilename condition="end with">.exe</TargetFilename>
+        <TargetFilename condition="end with">.sys</TargetFilename>
+        <TargetFilename condition="end with">.com</TargetFilename>
+        <TargetFilename condition="end with">.bat</TargetFilename>
+        <TargetFilename condition="end with">.cmd</TargetFilename>
+        <TargetFilename condition="end with">\drivers\etc\hosts</TargetFilename>
+        <TargetFilename condition="end with">\.npmrc</TargetFilename>
+        <TargetFilename condition="end with">\.gitconfig</TargetFilename>
+        <TargetFilename condition="end with">\.condarc</TargetFilename>
+        <TargetFilename condition="end with">\.wslconfig</TargetFilename>
+        <TargetFilename condition="end with">\pip.ini</TargetFilename>
+        <TargetFilename condition="end with">profile.ps1</TargetFilename>
+        <TargetFilename condition="end with">\User\settings.json</TargetFilename>
+        <TargetFilename condition="contains">\Start Menu\Programs\Startup\</TargetFilename>
+      </FileCreate>
+    </RuleGroup>
+    <RuleGroup groupRelation="or">
+      <RegistryEvent onmatch="include">
+        <TargetObject condition="contains all">\CurrentVersion\Uninstall\;\DisplayName</TargetObject>
+        <TargetObject condition="contains all">\CurrentVersion\Uninstall\;\DisplayVersion</TargetObject>
+        <TargetObject condition="contains all">\CurrentVersion\Uninstall\;\UninstallString</TargetObject>
+        <TargetObject condition="contains">\Control\Session Manager\Environment\</TargetObject>
+        <TargetObject condition="begin with">HKLM\System\CurrentControlSet\Control\Session Manager\Environment</TargetObject>
+        <TargetObject condition="contains all">HKU\;\Environment\</TargetObject>
+        <TargetObject condition="contains">\CurrentVersion\Run\</TargetObject>
+        <TargetObject condition="contains">\CurrentVersion\RunOnce\</TargetObject>
+        <TargetObject condition="end with">\ImagePath</TargetObject>
+        <TargetObject condition="end with">\ServiceDll</TargetObject>
+        <TargetObject condition="contains">\Schedule\TaskCache\Tree\</TargetObject>
+        <TargetObject condition="contains">\Internet Settings\Proxy</TargetObject>
+        <TargetObject condition="end with">\Internet Settings\AutoConfigURL</TargetObject>
+        <TargetObject condition="end with">\WinHttpSettings</TargetObject>
+        <TargetObject condition="contains all">\Tcpip\Parameters\Interfaces\;\NameServer</TargetObject>
+        <TargetObject condition="end with">\ExecutionPolicy</TargetObject>
+        <TargetObject condition="contains">\FirewallPolicy\FirewallRules\</TargetObject>
+        <TargetObject condition="end with">\Policies\System\EnableLUA</TargetObject>
+        <TargetObject condition="contains">\Explorer\FileExts\</TargetObject>
+      </RegistryEvent>
+    </RuleGroup>
+  </EventFiltering>
+</Sysmon>
