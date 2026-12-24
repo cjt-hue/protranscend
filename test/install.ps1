@@ -24,7 +24,9 @@ if ($Enhanced) { Check '计划任务已创建' (Get-ScheduledTask whodid -ErrorA
 else { Check '自启项已创建' ((Get-ItemProperty $run).whodid -like '*whodidw.exe" watch') }
 $lnk = "$([Environment]::GetFolderPath('Programs'))\whodid 急救.lnk"
 $appPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\whodid.exe'
-Check '急救入口：开始菜单快捷方式' ((Test-Path $lnk) -and (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -eq "$dir\whodid.exe")
+# WScript.Shell 读不了中文文件名，复制成英文名再看内容。
+if (Test-Path $lnk) { Copy-Item $lnk "$env:TEMP\whodid-rescue.lnk" -Force; $sc = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:TEMP\whodid-rescue.lnk") }
+Check '急救入口：开始菜单快捷方式' ($sc.TargetPath -eq "$dir\whodid.exe" -and $sc.Arguments -eq 'rescue') "$($sc.TargetPath) $($sc.Arguments)"
 Check '急救入口：App Paths' ((Get-ItemProperty $appPath).'(default)' -eq "$dir\whodid.exe")
 $sw = [Diagnostics.Stopwatch]::StartNew()
 do { Start-Sleep 1; & $Whodid log 2>$null | Out-Null } while ($LASTEXITCODE -and $sw.Elapsed.TotalSeconds -lt 90)

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"golang.org/x/sys/windows"
@@ -36,13 +35,8 @@ func addRescue(dir string) error {
 	if err != nil {
 		return err
 	}
-	// 路径通过环境变量传入，里面的引号等字符不会被当成脚本。
-	cmd := exec.Command(winapi.System("powershell"), "-NoProfile", "-NonInteractive", "-Command",
-		`$ErrorActionPreference='Stop'; $s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:WHODID_LINK); $s.TargetPath=$env:WHODID_EXE; $s.Arguments='rescue'; $s.Save()`)
-	cmd.Env = append(os.Environ(), "WHODID_LINK="+link, "WHODID_EXE="+exe)
-	cmd.SysProcAttr = winapi.HideWindow()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("建开始菜单快捷方式: %w：%s", err, out)
+	if err := winapi.Shortcut(link, exe, "rescue"); err != nil {
+		return fmt.Errorf("建开始菜单快捷方式: %w", err)
 	}
 	return nil
 }
