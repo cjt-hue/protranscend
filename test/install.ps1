@@ -45,6 +45,16 @@ if ($Enhanced) {
     $e = @((Json log --since 1h).entries) | Where-Object { $_.change.key -eq 'user\WHODID_BG' }
     Check '自带的 Sysmon 能查到来源' ($e.source.source -eq 'setx.exe') ($e.source | ConvertTo-Json -Depth 5 -Compress)
 }
+# 危险改动要当场提醒：代理指向没有程序使用的端口
+$inet = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+Set-ItemProperty $inet ProxyServer 127.0.0.1:7899; Set-ItemProperty $inet ProxyEnable 1
+WaitFor 'proxy\user' 40 | Out-Null
+Start-Sleep 8
+$al = & $Whodid alerts | Out-String; Write-Host $al
+Check '后台对危险改动发出提醒' ($al -match '没有程序在用' -and $al -match 'whodid revert')
+Check '普通改动不提醒' ($al -notmatch 'WHODID_BG')
+Set-ItemProperty $inet ProxyEnable 0; Remove-ItemProperty $inet ProxyServer
+Get-Content "$env:LOCALAPPDATA\whodid\watch.log" -Tail 8 | Out-Host
 & $Whodid watch | Out-Host
 Check '不能重复启动后台记录' ($LASTEXITCODE -ne 0)
 $oldPath = $env:PATH; $env:PATH = ''

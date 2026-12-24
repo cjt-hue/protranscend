@@ -47,7 +47,8 @@ AI 改了什么
   whodid revert Anaconda     列出某个软件或 AI 工具造成的变化，挑选后撤销
   whodid point               建一个系统还原点；增强模式下 AI 工具启动时会自动建（whodid point off 可关闭）
 
-标记
+提醒和标记
+  whodid alerts              最近提醒过的危险改动；whodid alerts off 关闭弹窗
   whodid mark start 任务名    记下开始；结束时用 mark end，之后 whodid diff 任务名 只看这段时间
 
 时间线
@@ -238,6 +239,8 @@ func run(args []string, out, warn io.Writer) error {
 		return a.checkup(*since)
 	case "point":
 		return a.point()
+	case "alerts":
+		return a.alerts()
 	case "diff":
 		return a.withStore(func(s *store.Store, _ engine.System) error { return a.diff(s) })
 	case "mark":
@@ -486,6 +489,7 @@ func (a *cli) watch() error {
 			}
 			if n := len(o.Changes); n > 0 {
 				fmt.Fprintf(logf, "%s 记录了 %d 条变化\n", now, n)
+				a.core().Alert(s, o.Changes, logf)
 			}
 			// 同样的警告只写一次，避免日志越来越大。
 			if w := strings.Join(o.Warnings, "；"); w != lastWarn {
