@@ -3,9 +3,9 @@
 $Msi = @(
     @('pandoc', 'jgm/pandoc', 'windows-x86_64\.msi$'),
     @('neovim', 'neovim/neovim', 'win64\.msi$'),
-    @('keepassxc', 'keepassxreboot/keepassxc', 'Win64\.msi$'),
+    @('drawio', 'jgraph/drawio-desktop', '\.msi$'),
     @('flameshot', 'flameshot-org/flameshot', 'win64\.msi$'),
-    @('oh-my-posh', 'JanDeDobbeleer/oh-my-posh', 'x64\.msi$'),
+    @('mumble', 'mumble-voip/mumble', 'client.*x64\.msi$'),
     @('starship', 'starship/starship', 'x86_64-pc-windows-msvc\.msi$'),
     @('nushell', 'nushell/nushell', 'x86_64-pc-windows-msvc\.msi$'),
     @('gitextensions', 'gitextensions/gitextensions', '\.msi$'),

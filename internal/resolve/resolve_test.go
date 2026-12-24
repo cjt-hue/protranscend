@@ -169,3 +169,25 @@ func TestPathDelta(t *testing.T) {
 		t.Error("大小写、结尾斜杠和重复项不算变化")
 	}
 }
+
+// PATH 和它引用的变量同时改变时，要指出真正有影响的那一个。
+func TestVariableAndPathChangeTogether(t *testing.T) {
+	w := newWorld()
+	w.put(model.Env, `system\JAVA_HOME`, path(`C:\jdk17`, ""))
+	w.put(model.Env, `system\PATH`, path(`%JAVA_HOME%\bin;%W%\x`, `C:\jdk17\bin;C:\W\x`))
+	w.put(model.PathExe, `c:\jdk17\bin\java.exe`, exe(`C:\jdk17\bin\java.exe`, "17"))
+	w.put(model.PathExe, `c:\w\x\tool.exe`, exe(`C:\W\x\tool.exe`, "1"))
+	w.changes = nil
+	w.step(func() {
+		w.put(model.Env, `system\JAVA_HOME`, path(`C:\jdk8`, ""))
+		w.put(model.Env, `system\PATH`, path(`C:\new;%JAVA_HOME%\bin;%W%\x`, `C:\new;C:\jdk8\bin;C:\W\x`))
+		w.put(model.PathExe, `c:\jdk8\bin\java.exe`, exe(`C:\jdk8\bin\java.exe`, "8"))
+		w.put(model.PathExe, `c:\new\tool.exe`, exe(`C:\new\tool.exe`, "2"))
+	})
+	for name, key := range map[string]string{"java": `system\JAVA_HOME`, "tool": `system\PATH`} {
+		h := History(w.st, w.changes, name)
+		if len(h) != 1 || len(h[0].Changes) != 1 || h[0].Changes[0].Key != key {
+			t.Errorf("%s 的原因应是 %s: %+v", name, key, h)
+		}
+	}
+}

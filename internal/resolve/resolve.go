@@ -251,19 +251,34 @@ func culprits(before model.State, batch, rel []*model.Change, name string, want 
 		}
 	}
 
-	// PATH 原文没变、只是展开结果变了，真正的原因是它引用的变量，例如 JAVA_HOME。
+	// PATH 引用的变量（例如 JAVA_HOME）和 PATH 自己都可能在这次改变，要分清是谁造成的。
 	var env, files []*model.Change
-	for _, c := range keep {
+	for i, c := range keep {
 		if c.Category != model.Env {
 			if !c.Derived() {
 				files = append(files, c)
 			}
 			continue
 		}
-		if refs := indirect(c, batch); len(refs) > 0 {
-			env = append(env, refs...)
-		} else {
+		refs := referenced(c, batch)
+		alone := func(it *model.Item, newVars bool) bool { // 只让其中一方改变，看结果是否相同
+			only := *c
+			only.New = withVars(it, refs, newVars)
+			set := append([]*model.Change(nil), keep...)
+			set[i] = &only
+			return try(set)
+		}
+		switch {
+		case len(refs) == 0:
 			env = append(env, c)
+		case c.Old.Get("value") == c.New.Get("value"):
+			env = append(env, refs...)
+		case alone(c.New, false):
+			env = append(env, c)
+		case alone(c.Old, true):
+			env = append(env, refs...)
+		default:
+			env = append(append(env, refs...), c)
 		}
 	}
 	if out := append(env, files...); len(out) > 0 {
@@ -272,18 +287,56 @@ func culprits(before model.State, batch, rel []*model.Change, name string, want 
 	return keep
 }
 
+// indirect 返回原文没变、只是展开结果变了的变量所引用的那些变化。
 func indirect(c *model.Change, batch []*model.Change) []*model.Change {
-	if c.Kind != model.Modified || c.Old.Get("value") != c.New.Get("value") {
+	if c.Old.Get("value") != c.New.Get("value") {
 		return nil
 	}
-	refs := References(c.New.Get("value"))
+	return referenced(c, batch)
+}
+
+// referenced 返回同一批里被 c 引用的环境变量变化。
+func referenced(c *model.Change, batch []*model.Change) []*model.Change {
+	if c.Kind != model.Modified {
+		return nil
+	}
+	refs := References(c.Old.Get("value") + ";" + c.New.Get("value"))
 	var out []*model.Change
 	for _, o := range batch {
-		if o != c && o.Category == model.Env && refs[o.Key[strings.IndexByte(o.Key, '\\')+1:]] {
+		if o != c && o.Category == model.Env && refs[varName(o)] {
 			out = append(out, o)
 		}
 	}
 	return out
+}
+
+func varName(c *model.Change) string { return c.Key[strings.IndexByte(c.Key, '\\')+1:] }
+
+// withVars 按指定的一方（变化前或变化后）的变量值，重新得到 PATH 的展开结果。
+func withVars(it *model.Item, refs []*model.Change, newVars bool) *model.Item {
+	vals := map[string]string{}
+	for _, r := range refs {
+		v := r.Old
+		if newVars {
+			v = r.New
+		}
+		if v != nil {
+			vals[varName(r)] = value(v)
+		}
+	}
+	raw, full := SplitPath(it.Get("value")), SplitPath(value(it))
+	for i, d := range raw {
+		uses := false
+		for _, r := range refs {
+			uses = uses || References(d)[varName(r)]
+		}
+		if uses {
+			raw[i] = Expand(d, func(n string) (string, bool) { v, ok := vals[n]; return v, ok })
+		} else if len(raw) == len(full) {
+			raw[i] = full[i] // 其余目录沿用记录时的展开结果
+		}
+	}
+	return &model.Item{Key: it.Key, Attrs: map[string]string{"value": it.Get("value"), "expanded": strings.Join(raw, ";")}}
 }
 
 // PathDelta 比较两个 PATH，返回新增、删除的目录，以及共同目录的相对顺序是否改变。

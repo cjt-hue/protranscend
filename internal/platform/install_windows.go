@@ -363,7 +363,11 @@ func pathWith(old, dir string, add bool) (string, bool) {
 		if len(resolve.SplitPath(old)) == 0 {
 			return dir, true
 		}
-		return strings.TrimRight(old, ";") + ";" + dir, true
+		// 保留原来结尾的分号，这样移除时能恢复得和原来一模一样。
+		if strings.HasSuffix(old, ";") {
+			return old + dir + ";", true
+		}
+		return old + ";" + dir, true
 	}
 	return strings.Join(keep, ";"), true
 }

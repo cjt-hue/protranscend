@@ -47,7 +47,7 @@ $faults = @(
     @('beta 被改名', { Rename-Item "$a\beta.exe" beta-old.exe }, @('cmd', 'beta'), '*\beta.exe'),
     @('gamma 被删除', { Remove-Item "$a\gamma.exe" }, @('cmd', 'gamma'), '*\gamma.exe'),
     @('delta 被换成别的版本', { Copy-Item 'C:\Program Files\PowerShell\7\pwsh.exe' "$a\delta.exe" -Force }, @('cmd', 'delta'), '*\delta.exe'),
-    @('前面的目录多出同名程序', { Copy-Item $stub2 "$d\zeta.exe" }, @('cmd', 'zeta'), '*\d\zeta.exe'),
+    @('前面的目录多出同名程序', { Copy-Item $stub2 "$b\eps.exe" }, @('cmd', 'eps'), '*\b\eps.exe'),
     @('PATHEXT 顺序被改', { SetSys PATHEXT '.CMD;.BAT;.COM;.EXE;.VBS;.JS;.WSF;.WSH;.MSC' }, @('cmd', 'iota'), 'system\PATHEXT'),
     @('TOOL_HOME 指向别处', { SetSys TOOL_HOME "$w\home2" }, @('cmd', 'theta'), 'system\TOOL_HOME'),
     @('TOOL_HOME 被删除', { Remove-ItemProperty $smEnv TOOL_HOME }, @('cmd', 'theta'), 'system\TOOL_HOME'),
@@ -82,6 +82,10 @@ foreach ($f in $faults) {
     if ($good) { $ok++ }
     $from = if ($e) { $e[0].source.source }
     if ($good -and $from) { $src++ }
+    if (-not $good) {
+        & $Whodid $q[0] $q[1] 2>&1 | Out-Host
+        if ($q[0] -eq 'ext') { reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\$($q[1])" /s 2>&1 | Out-Host; cmd /c assoc $q[1] | Out-Host }
+    }
     Write-Host "$(if ($good) { '正确' } else { '错误' })  $($f[0]) → $(@($e.text) -join ' | ')  来源：$from"
 }
 if ($script:srv) { Stop-Process $script:srv.Id -ErrorAction SilentlyContinue }

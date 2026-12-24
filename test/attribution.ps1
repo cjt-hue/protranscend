@@ -10,17 +10,19 @@ $pkgs = Get-Packages
 if ($Sysmon) { Install-Sysmon }
 Snap
 $rounds = if ($Mode -eq 'single') { ($Msi + $Exe) | ForEach-Object { , @($_[0]) } }
-else { 0..9 | ForEach-Object { , @($Msi[$_][0], $Exe[$_][0]) } }
+else { # 同时只能有一个 msi 在安装，所以每对都是一个 msi 加一个 exe
+    $m = @($Msi | Where-Object { $pkgs[$_[0]] }); $x = @($Exe | Where-Object { $pkgs[$_[0]] })
+    0..([Math]::Min($m.Count, $x.Count) - 1) | ForEach-Object { , @($m[$_][0], $x[$_][0]) }
+}
 
 $done = @([pscustomobject]@{ names = @(); ids = @() })
 Start-Sleep 20 # 空闲一段时间，找出系统自己产生的变化
 $done[0].ids = @((Json snap).Changes.id)
 foreach ($r in $rounds) {
     $r = @($r | Where-Object { $pkgs[$_] })
-    if ($Mode -eq 'pair' -and $r.Count -lt 2) { continue }
     if (-not $r) { continue }
-    $ps = foreach ($n in $r) { , @($n, (Start-Package $pkgs[$n])) }
-    foreach ($p in $ps) { Wait-Package $p[0] $p[1] }
+    $ps = foreach ($n in $r) { [pscustomobject]@{ Name = $n; Proc = Start-Package $pkgs[$n] } }
+    foreach ($p in $ps) { Wait-Package $p.Name $p.Proc }
     Start-Sleep 3
     $s = Json snap
     Write-Host "$($r -join ' + ')：$(@($s.Changes).Count) 条变化"
