@@ -271,7 +271,7 @@ func (a *analyzer) inWindows(p string) bool {
 
 var brokers = map[string]bool{
 	"msiexec.exe": true, "services.exe": true, "svchost.exe": true, "trustedinstaller.exe": true, "tiworker.exe": true,
-	"dllhost.exe": true, "system": true, "wmiprvse.exe": true,
+	"dllhost.exe": true, "drvinst.exe": true, "system": true, "wmiprvse.exe": true,
 }
 
 // 这些程序会启动各种互不相关的东西，不能当作“安装程序”。
@@ -689,7 +689,8 @@ func (a *analyzer) byCommand(res *Result, c *model.Change, w *store.Write) *Resu
 const WindowsSource = "Windows 系统"
 
 func (a *analyzer) windows(res *Result, targets []string, signer string) *Result {
-	if len(targets) == 0 || !strings.HasPrefix(signer, "Microsoft Windows") {
+	// 第三方驱动送微软认证后，签名是“Microsoft Windows Hardware Compatibility Publisher”，不代表是系统自带的。
+	if len(targets) == 0 || !strings.HasPrefix(signer, "Microsoft Windows") || strings.Contains(signer, "Hardware Compatibility") {
 		return nil
 	}
 	for _, t := range targets {
