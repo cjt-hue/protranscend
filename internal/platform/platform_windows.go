@@ -69,28 +69,28 @@ func DataDir() (string, error) {
 }
 
 // Processes 列出正在运行的进程及其承载的服务。
-func Processes() ([]Process, error) {
+func Processes() ([]model.Process, error) {
 	ps, err := winapi.Processes()
 	if err != nil {
 		return nil, err
 	}
 	svc, _ := winapi.ServicesByPID() // 读不到时只是少一点说明
-	out := make([]Process, len(ps))
+	out := make([]model.Process, len(ps))
 	for i, p := range ps {
-		out[i] = Process{PID: p.PID, Parent: p.Parent, Name: p.Name, Path: p.Path, Started: p.Started, Services: svc[p.PID]}
+		out[i] = model.Process{PID: p.PID, Parent: p.Parent, Name: p.Name, Path: p.Path, Started: p.Started, Services: svc[p.PID]}
 	}
 	return out, nil
 }
 
 // Listeners 列出被占用的端口。
-func Listeners() ([]Socket, error) {
+func Listeners() ([]model.Socket, error) {
 	ss, err := winapi.Listeners()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Socket, len(ss))
+	out := make([]model.Socket, len(ss))
 	for i, s := range ss {
-		out[i] = Socket(s)
+		out[i] = model.Socket(s)
 	}
 	return out, nil
 }

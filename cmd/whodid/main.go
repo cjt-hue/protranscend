@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/cjt-hue/protranscend/internal/app"
 	"io"
 	"os"
 	"os/signal"
@@ -77,7 +78,7 @@ func main() {
 	}
 }
 
-type app struct {
+type cli struct {
 	out     io.Writer
 	warn    io.Writer // 提示和警告，与结果分开
 	jsonOut bool
@@ -93,7 +94,7 @@ func run(args []string, out, warn io.Writer) error {
 	name := args[0]
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	a := &app{out: out, warn: warn}
+	a := &cli{out: out, warn: warn}
 	fs.BoolVar(&a.jsonOut, "json", false, "")
 	fs.BoolVar(&a.all, "all", false, "")
 	since := fs.String("since", "3d", "")
@@ -205,7 +206,7 @@ func run(args []string, out, warn io.Writer) error {
 				return err
 			}
 			ans := d.AI(t, strings.Join(a.args, " "))
-			if err := addPoints(s, &ans); err != nil {
+			if err := app.AddPoints(s, &ans); err != nil {
 				fmt.Fprintln(a.warn, "注意：", err)
 			}
 			return a.print(ans, func() string { return query.AIText(d, ans, t, a.all) })
@@ -321,9 +322,9 @@ func sinceSet(fs *flag.FlagSet) bool {
 	return set
 }
 
-func (a *app) say(s string) { fmt.Fprintln(a.out, s) }
+func (a *cli) say(s string) { fmt.Fprintln(a.out, s) }
 
-func (a *app) print(v any, text func() string) error {
+func (a *cli) print(v any, text func() string) error {
 	if !a.jsonOut {
 		_, err := io.WriteString(a.out, text())
 		return err
@@ -339,7 +340,7 @@ func dbPath() (string, error) {
 	return filepath.Join(dir, "whodid.db"), err
 }
 
-func (a *app) withStore(f func(*store.Store, engine.System) error) error {
+func (a *cli) withStore(f func(*store.Store, engine.System) error) error {
 	sys, err := platform.System()
 	if err != nil {
 		return err
@@ -360,7 +361,7 @@ func (a *app) withStore(f func(*store.Store, engine.System) error) error {
 }
 
 // withDB 用于倒查命令：先补记一次最新状态，保证刚发生的变化也能查到。
-func (a *app) withDB(need string, f func(*query.DB, engine.System) error) error {
+func (a *cli) withDB(need string, f func(*query.DB, engine.System) error) error {
 	if len(a.args) != 1 {
 		return fmt.Errorf("需要一个%s", need)
 	}
@@ -378,20 +379,15 @@ func (a *app) withDB(need string, f func(*query.DB, engine.System) error) error 
 	})
 }
 
-func (a *app) load(s *store.Store) (*query.DB, error) { return query.Load(s, time.Now()) }
+func (a *cli) core() app.App { return app.App{Out: a.out, Warn: a.warn} }
 
-func (a *app) snap(s *store.Store, sys engine.System, reason string) (*engine.Outcome, error) {
-	o, err := engine.New(s, sys).Snap(reason)
-	if err != nil {
-		return nil, err
-	}
-	for _, w := range o.Warnings {
-		fmt.Fprintln(a.warn, "注意：", w)
-	}
-	return o, nil
+func (a *cli) load(s *store.Store) (*query.DB, error) { return app.Load(s) }
+
+func (a *cli) snap(s *store.Store, sys engine.System, reason string) (*engine.Outcome, error) {
+	return a.core().Snap(s, sys, reason)
 }
 
-func (a *app) diff(s *store.Store) error {
+func (a *cli) diff(s *store.Store) error {
 	d, err := a.load(s)
 	if err != nil {
 		return err
@@ -442,7 +438,7 @@ func (a *app) diff(s *store.Store) error {
 	return a.print(list, func() string { return query.CompareText(d, "“"+label+"”（"+query.Clock(t, d.Now)+"）", list) })
 }
 
-func (a *app) listMarks(s *store.Store) error {
+func (a *cli) listMarks(s *store.Store) error {
 	marks, err := s.Marks()
 	if err != nil {
 		return err
@@ -459,7 +455,7 @@ func (a *app) listMarks(s *store.Store) error {
 	})
 }
 
-func (a *app) watch() error {
+func (a *cli) watch() error {
 	return a.withStore(func(s *store.Store, sys engine.System) error {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
@@ -477,7 +473,7 @@ func (a *app) watch() error {
 			return err
 		}
 		a.say("正在后台记录，按 Ctrl+C 停止")
-		go guard(ctx, s, sys, logf)
+		go app.Guard(ctx, s, sys, logf)
 		lastWarn := ""
 		engine.New(s, sys).Watch(ctx, engine.DefaultWatch, notify, func(o *engine.Outcome, err error) {
 			now := time.Now().Format("2006-01-02 15:04:05")
@@ -507,7 +503,7 @@ func openLog(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 }
 
-func (a *app) install(enhanced bool) error {
+func (a *cli) install(enhanced bool) error {
 	return a.withStore(func(s *store.Store, sys engine.System) error {
 		if enhanced {
 			ours, err := platform.SysmonOn(a.say)
@@ -532,7 +528,7 @@ func (a *app) install(enhanced bool) error {
 	})
 }
 
-func (a *app) sysmon() error {
+func (a *cli) sysmon() error {
 	return a.withStore(func(s *store.Store, _ engine.System) error {
 		if len(a.args) != 1 || a.args[0] != "on" && a.args[0] != "off" {
 			a.say("Sysmon：" + platform.SysmonState())
@@ -557,7 +553,7 @@ func (a *app) sysmon() error {
 	})
 }
 
-func (a *app) status(s *store.Store, sys engine.System) error {
+func (a *cli) status(s *store.Store, sys engine.System) error {
 	st, err := s.Stats()
 	if err != nil {
 		return err
@@ -568,7 +564,7 @@ func (a *app) status(s *store.Store, sys engine.System) error {
 		running = "正在运行"
 	}
 	a.say("后台记录：" + running)
-	if ps, err := points(s); err != nil {
+	if ps, err := app.Points(s); err != nil {
 		return err
 	} else if len(ps) > 0 {
 		a.say("最近的还原点：" + query.Clock(ps[len(ps)-1].At, now))
@@ -605,7 +601,7 @@ func (a *app) status(s *store.Store, sys engine.System) error {
 	return nil
 }
 
-func (a *app) purge(yes bool) error {
+func (a *cli) purge(yes bool) error {
 	path, err := dbPath()
 	if err != nil {
 		return err

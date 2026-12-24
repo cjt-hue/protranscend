@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/cjt-hue/protranscend/internal/model"
-	"github.com/cjt-hue/protranscend/internal/store"
 )
 
 var t0 = time.Date(2027, 1, 1, 8, 0, 0, 0, time.UTC)
@@ -28,12 +27,12 @@ func (f *fixture) change(snapSec int, cat model.Category, key string, attrs map[
 }
 
 func (f *fixture) proc(guid, parent, image, cmd string, sec int) {
-	f.in.Processes = append(f.in.Processes, store.Process{GUID: guid, Parent: parent, Image: image, Command: cmd, Started: at(sec)})
+	f.in.Processes = append(f.in.Processes, model.Launch{GUID: guid, Parent: parent, Image: image, Command: cmd, Started: at(sec)})
 }
 
 func (f *fixture) write(guid, image, target string, sec int, file bool) {
 	f.rec++
-	f.in.Writes = append(f.in.Writes, store.Write{Record: f.rec, At: at(sec), GUID: guid, Image: image, Target: strings.ToLower(target), File: file})
+	f.in.Writes = append(f.in.Writes, model.Write{Record: f.rec, At: at(sec), GUID: guid, Image: image, Target: strings.ToLower(target), File: file})
 }
 
 const (

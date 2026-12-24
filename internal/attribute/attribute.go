@@ -15,7 +15,6 @@ import (
 	"github.com/cjt-hue/protranscend/internal/agent"
 	"github.com/cjt-hue/protranscend/internal/model"
 	"github.com/cjt-hue/protranscend/internal/resolve"
-	"github.com/cjt-hue/protranscend/internal/store"
 )
 
 // Level 是可信度。
@@ -73,8 +72,8 @@ type Input struct {
 	Changes   []*model.Change // 需要判断的变化，以及同一时期的软件变化
 	Software  model.Items     // 当前已安装的软件
 	Downloads model.Items     // 下载目录里的安装包
-	Processes []store.Process
-	Writes    []store.Write
+	Processes []model.Launch
+	Writes    []model.Write
 	Commands  []agent.Command // AI 工具在这段时间执行过的命令
 	WinDir    string          // 例如 C:\Windows
 }
@@ -96,13 +95,13 @@ type candidate struct {
 
 type analyzer struct {
 	in    Input
-	procs map[string]*store.Process
+	procs map[string]*model.Launch
 	roots map[string]string // 分组 → 安装程序的根进程
 }
 
 // Analyze 判断每条变化的来源，结果以变化 ID 为索引。
 func Analyze(in Input) map[int64]*Result {
-	a := &analyzer{in: in, procs: make(map[string]*store.Process, len(in.Processes))}
+	a := &analyzer{in: in, procs: make(map[string]*model.Launch, len(in.Processes))}
 	for i := range in.Processes {
 		a.procs[in.Processes[i].GUID] = &in.Processes[i]
 	}
@@ -311,8 +310,8 @@ func (a *analyzer) isLauncher(image string) bool {
 }
 
 // chain 返回进程自身及全部祖先。
-func (a *analyzer) chain(guid string) []*store.Process {
-	var out []*store.Process
+func (a *analyzer) chain(guid string) []*model.Launch {
+	var out []*model.Launch
 	for p := a.procs[guid]; p != nil && len(out) < 64; p = a.procs[p.Parent] {
 		out = append(out, p)
 	}
@@ -320,7 +319,7 @@ func (a *analyzer) chain(guid string) []*store.Process {
 }
 
 // installerRoot 从写入者往上找，直到遇见负责启动它的外壳为止，得到最外层的安装程序。
-func (a *analyzer) installerRoot(w *store.Write) (guid, image string) {
+func (a *analyzer) installerRoot(w *model.Write) (guid, image string) {
 	guid, image = w.GUID, w.Image
 	chain := a.chain(w.GUID)
 	if len(chain) == 0 {
@@ -403,7 +402,7 @@ func locate(c *model.Change) (match func(string) bool, file bool) {
 }
 
 // findWrite 找到造成这条变化的最后一次写入。
-func (a *analyzer) findWrite(c *model.Change) *store.Write {
+func (a *analyzer) findWrite(c *model.Change) *model.Write {
 	match, file := locate(c)
 	// 快照开始时间与日志时间来自同一时钟，但读取注册表需要一点时间，两端各放宽几秒。
 	lo, hi := c.After.Add(-5*time.Second), c.At.Add(time.Second)
@@ -481,7 +480,7 @@ func (a *analyzer) analyze(c *model.Change, cands []*candidate) *Result {
 	targets := Targets(c)
 	signer := c.Extra["signer"]
 	w := a.findWrite(c)
-	var chain []*store.Process
+	var chain []*model.Launch
 	exact := time.Time{}
 	if w != nil {
 		chain, exact = a.chain(w.GUID), w.At
@@ -595,7 +594,7 @@ func (a *analyzer) analyze(c *model.Change, cands []*candidate) *Result {
 	return res
 }
 
-func has(chain []*store.Process, w *store.Write, root string) bool {
+func has(chain []*model.Launch, w *model.Write, root string) bool {
 	if w.GUID == root {
 		return true
 	}
@@ -608,8 +607,8 @@ func has(chain []*store.Process, w *store.Write, root string) bool {
 }
 
 // creators 找出创建目标程序文件的日志记录。
-func (a *analyzer) creators(targets []string, c *model.Change) []*store.Write {
-	var out []*store.Write
+func (a *analyzer) creators(targets []string, c *model.Change) []*model.Write {
+	var out []*model.Write
 	for _, t := range targets {
 		t = strings.ToLower(t)
 		for i := len(a.in.Writes) - 1; i >= 0; i-- {
@@ -677,7 +676,7 @@ func samePublisher(a, b string) bool {
 	return true
 }
 
-func (a *analyzer) direct(res *Result, w *store.Write, chain []*store.Process) *Result {
+func (a *analyzer) direct(res *Result, w *model.Write, chain []*model.Launch) *Result {
 	name := model.WinBase(w.Image)
 	res.Source, res.Group, res.Level, res.Score = name, "proc:"+w.GUID, High, scoreProcess
 	text := fmt.Sprintf("日志显示由 %s 写入", name)
@@ -709,7 +708,7 @@ func short(s string) string {
 }
 
 // byCommand 处理系统代为写入的情况：写入前几秒内，有没有运行过提到这个名字的命令。
-func (a *analyzer) byCommand(res *Result, c *model.Change, w *store.Write, cands []*candidate) *Result {
+func (a *analyzer) byCommand(res *Result, c *model.Change, w *model.Write, cands []*candidate) *Result {
 	if w == nil {
 		return nil
 	}

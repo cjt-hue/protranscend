@@ -18,8 +18,8 @@ var errWindows = errors.New("whodid 只能在 Windows 上运行")
 
 func System() (engine.System, error)                     { return engine.System{}, errWindows }
 func DataDir() (string, error)                           { return "", errWindows }
-func Processes() ([]Process, error)                      { return nil, errWindows }
-func Listeners() ([]Socket, error)                       { return nil, errWindows }
+func Processes() ([]model.Process, error)                { return nil, errWindows }
+func Listeners() ([]model.Socket, error)                 { return nil, errWindows }
 func CurrentPath() string                                { return "" }
 func Notify(context.Context) (<-chan string, error)      { return nil, errWindows }
 func WatchLock(context.Context) (context.Context, error) { return nil, errWindows }

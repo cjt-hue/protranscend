@@ -11,7 +11,6 @@ import (
 	"github.com/cjt-hue/protranscend/internal/agent"
 	"github.com/cjt-hue/protranscend/internal/model"
 	"github.com/cjt-hue/protranscend/internal/resolve"
-	"github.com/cjt-hue/protranscend/internal/store"
 )
 
 // Agent 说明一条变化与哪个 AI 工具有关。
@@ -84,7 +83,7 @@ func (a *analyzer) linkAgent(c *model.Change, res *Result) *Agent {
 }
 
 // fromChain 在进程链里找 AI 工具；同一个工具可能嵌套启动自己，取最外层作为会话。
-func (a *analyzer) fromChain(chain []*store.Process, level Level, text string) *Agent {
+func (a *analyzer) fromChain(chain []*model.Launch, level Level, text string) *Agent {
 	var ag *Agent
 	for i, p := range chain {
 		name, editor := agent.Identify(p.Image, p.Command)
@@ -107,7 +106,7 @@ func (a *analyzer) fromChain(chain []*store.Process, level Level, text string) *
 
 // mentionedBy 找出变化期间启动的、命令行提到这项改动的进程。
 // 只用于日志不记录写入的类别；其他类别没有找到写入时，说明写入者可能不是它。
-func (a *analyzer) mentionedBy(c *model.Change) *store.Process {
+func (a *analyzer) mentionedBy(c *model.Change) *model.Launch {
 	if c.Category != model.Package && c.Category != model.Config && c.Category != model.Setting {
 		return nil
 	}

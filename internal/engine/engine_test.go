@@ -13,7 +13,6 @@ import (
 	"github.com/cjt-hue/protranscend/internal/attribute"
 	"github.com/cjt-hue/protranscend/internal/engine"
 	"github.com/cjt-hue/protranscend/internal/model"
-	"github.com/cjt-hue/protranscend/internal/platform"
 	"github.com/cjt-hue/protranscend/internal/query"
 	"github.com/cjt-hue/protranscend/internal/store"
 )
@@ -217,7 +216,7 @@ func TestProcAndPortOwner(t *testing.T) {
 	f.st[model.Autostart].Add(`hkcu\run\nav`, map[string]string{"name": "Nav", "command": `"D:\Anaconda3\nav.exe" --hidden`, "regkey": `hkcu\Run`})
 	f.snap(t, time.Minute)
 	d := f.db(t)
-	run := []platform.Process{{PID: 7, Name: "Nav.exe", Path: `D:\Anaconda3\nav.exe`}}
+	run := []model.Process{{PID: 7, Name: "Nav.exe", Path: `D:\Anaconda3\nav.exe`}}
 	for _, q := range []string{"nav", "NAV.EXE", "7", `d:\anaconda3\nav.exe`} {
 		l, err := d.Proc(q, run, `C:\Windows`)
 		if err != nil || len(l) != 1 || l[0].Owner != "Anaconda3 2027.1" || len(l[0].Related) != 1 {

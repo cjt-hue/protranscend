@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -16,69 +16,40 @@ import (
 	"github.com/cjt-hue/protranscend/internal/store"
 )
 
-// point 是由 whodid 建立的一个系统还原点。
-type point struct {
+// Point 是由 whodid 建立的一个系统还原点。
+type Point struct {
 	Seq int
 	At  time.Time
 }
 
-func points(s *store.Store) ([]point, error) {
+func Points(s *store.Store) ([]Point, error) {
 	v, err := s.Meta("points")
 	if err != nil || v == "" {
 		return nil, err
 	}
-	var out []point
+	var out []Point
 	return out, json.Unmarshal([]byte(v), &out)
 }
 
-// makePoint 建一个还原点并记下来；24 小时内已有时记下已有的那个。
-func makePoint(s *store.Store) (created bool, at time.Time, err error) {
+// MakePoint 建一个还原点并记下来；24 小时内已有时记下已有的那个。
+func MakePoint(s *store.Store) (created bool, at time.Time, err error) {
 	seq, at, err := platform.CreatePoint("whodid")
 	if err != nil {
 		return false, at, errors.Join(err, s.SetMeta("points:error", err.Error()))
 	}
-	list, err := points(s)
+	list, err := Points(s)
 	if err != nil {
 		return false, at, err
 	}
 	if len(list) == 0 || !list[len(list)-1].At.Equal(at) {
-		list = append(list, point{seq, at})
+		list = append(list, Point{seq, at})
 	}
 	b, _ := json.Marshal(list[max(0, len(list)-30):])
 	return seq != 0, at, errors.Join(s.SetMeta("points", string(b)), s.SetMeta("points:error", ""))
 }
 
-func (a *app) point() error {
-	return a.withStore(func(s *store.Store, _ engine.System) error {
-		if len(a.args) == 1 && (a.args[0] == "on" || a.args[0] == "off") {
-			v := ""
-			if a.args[0] == "off" {
-				v = "off"
-			}
-			if err := s.SetMeta("points:auto", v); err != nil {
-				return err
-			}
-			a.say(map[string]string{"": "已开启：增强模式下，AI 工具启动时会先建还原点", "off": "已关闭自动建还原点"}[v])
-			return nil
-		}
-		if len(a.args) > 0 {
-			return errors.New("用法：whodid point，或 whodid point on、whodid point off")
-		}
-		created, at, err := makePoint(s)
-		if err != nil {
-			return err
-		}
-		if created {
-			a.say("已建立系统还原点。需要整体退回时，运行 rstrui.exe 选择它")
-		} else {
-			a.say("Windows 在 24 小时内只建一个还原点，可以使用已有的：" + query.Clock(at, time.Now()))
-		}
-		return nil
-	})
-}
-
-// guard 在后台留意 AI 工具：它一启动就建一个系统还原点。
-func guard(ctx context.Context, s *store.Store, sys engine.System, logf io.Writer) {
+// Guard 在后台留意 AI 工具：它一启动就建一个系统还原点。
+func Guard(ctx context.Context, s *store.Store, sys engine.System, logf io.Writer) {
 	const step = 20 * time.Second // 多查一次就多耗一点电，晚几十秒建还原点没有影响
 	home, _ := os.UserHomeDir()
 	last := map[string]string{}
@@ -112,7 +83,7 @@ func guard(ctx context.Context, s *store.Store, sys engine.System, logf io.Write
 		// Windows 每 24 小时只建一个还原点，更频繁地尝试没有意义。
 		if off, _ := s.Meta("points:auto"); started != "" && off == "" && sys.Elevated() && now.Sub(tried) > time.Hour {
 			tried = now
-			if created, at, err := makePoint(s); err != nil {
+			if created, at, err := MakePoint(s); err != nil {
 				log("%s 启动，没能建还原点：%v", started, err)
 			} else if created {
 				log("%s 启动，已建立还原点", started)
@@ -129,8 +100,8 @@ func guard(ctx context.Context, s *store.Store, sys engine.System, logf io.Write
 }
 
 // addPoints 给 AI 改动清单补上每次会话开始前最近的还原点。
-func addPoints(s *store.Store, ans *query.AIAnswer) error {
-	ps, err := points(s)
+func AddPoints(s *store.Store, ans *query.AIAnswer) error {
+	ps, err := Points(s)
 	if err != nil {
 		return err
 	}

@@ -5,12 +5,12 @@ import (
 	_ "embed"
 	"encoding/xml"
 	"fmt"
+	"github.com/cjt-hue/protranscend/internal/model"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cjt-hue/protranscend/internal/redact"
-	"github.com/cjt-hue/protranscend/internal/store"
 )
 
 // Config 是只记录关键位置的 Sysmon 配置。
@@ -33,7 +33,7 @@ type rawEvent struct {
 }
 
 // Parse 解析一条事件的 XML。不关心的事件两个返回值都是 nil。
-func Parse(text string) (*store.Process, *store.Write, error) {
+func Parse(text string) (*model.Launch, *model.Write, error) {
 	var raw rawEvent
 	if err := xml.Unmarshal([]byte(text), &raw); err != nil {
 		return nil, nil, fmt.Errorf("解析 Sysmon 事件: %w", err)
@@ -51,7 +51,7 @@ func Parse(text string) (*store.Process, *store.Write, error) {
 	switch raw.System.EventID {
 	case 1:
 		pid, _ := strconv.Atoi(d["ProcessId"])
-		return &store.Process{
+		return &model.Launch{
 			GUID: d["ProcessGuid"], Parent: d["ParentProcessGuid"], PID: pid, Image: d["Image"],
 			Command: redact.Command(d["CommandLine"]), Company: d["Company"], ParentImage: d["ParentImage"], Started: at,
 		}, nil, nil
@@ -62,7 +62,7 @@ func Parse(text string) (*store.Process, *store.Write, error) {
 			target = d["TargetFilename"]
 		}
 		// 写入的内容（Details）可能含密钥，不保存；内容由快照负责。
-		return nil, &store.Write{
+		return nil, &model.Write{
 			Record: raw.System.EventRecordID, At: at, GUID: d["ProcessGuid"], Image: d["Image"],
 			Target: strings.ToLower(target), File: file,
 		}, nil

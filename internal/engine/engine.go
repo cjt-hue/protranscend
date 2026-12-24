@@ -267,8 +267,8 @@ func (e *Engine) ingest() (int, error) {
 		return 0, err
 	}
 	after, _ := strconv.ParseUint(v, 10, 64)
-	var procs []store.Process
-	var writes []store.Write
+	var procs []model.Launch
+	var writes []model.Write
 	last, n := after, 0
 	err = e.Sys.ReadSysmon(after, func(text string) bool {
 		p, w, err := sysmon.Parse(text)

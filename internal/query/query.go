@@ -12,7 +12,6 @@ import (
 
 	"github.com/cjt-hue/protranscend/internal/attribute"
 	"github.com/cjt-hue/protranscend/internal/model"
-	"github.com/cjt-hue/protranscend/internal/platform"
 	"github.com/cjt-hue/protranscend/internal/resolve"
 	"github.com/cjt-hue/protranscend/internal/revert"
 	"github.com/cjt-hue/protranscend/internal/store"
@@ -385,10 +384,10 @@ type ProcAnswer struct {
 }
 
 // Proc 按进程名、进程号或路径查找。winDir 用来识别系统自带的程序。
-func (d *DB) Proc(what string, running []platform.Process, winDir string) ([]ProcAnswer, error) {
+func (d *DB) Proc(what string, running []model.Process, winDir string) ([]ProcAnswer, error) {
 	want := strings.ToLower(strings.TrimSpace(what))
 	pid, perr := strconv.ParseUint(want, 10, 32)
-	byPID := map[uint32]platform.Process{}
+	byPID := map[uint32]model.Process{}
 	for _, p := range running {
 		byPID[p.PID] = p
 	}
@@ -580,7 +579,7 @@ type PortUse struct {
 }
 
 // Port 查谁占用了端口。
-func (d *DB) Port(port uint16, socks []platform.Socket, running []platform.Process, winDir string) []PortUse {
+func (d *DB) Port(port uint16, socks []model.Socket, running []model.Process, winDir string) []PortUse {
 	var out []PortUse
 	idx := map[uint32]int{}
 	for _, s := range socks {

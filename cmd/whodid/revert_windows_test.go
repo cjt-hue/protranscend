@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/cjt-hue/protranscend/internal/app"
 	"os"
 	"strings"
 	"testing"
@@ -16,8 +17,8 @@ func TestRealRevert(t *testing.T) {
 		t.Skip("只在测试脚本里运行")
 	}
 	answers := strings.Split(os.Getenv("WHODID_TEST_ANSWERS"), "|")
-	a := &app{out: os.Stdout, warn: os.Stderr, args: strings.Split(args, "|")}
-	err := a.revert(prompter{quiet: true, wait: 2 * time.Minute, allowed: func() error { return nil }, ask: func(q string) string {
+	a := &cli{out: os.Stdout, warn: os.Stderr, args: strings.Split(args, "|")}
+	err := a.revert(app.Prompter{Quiet: true, Wait: 2 * time.Minute, Allowed: func() error { return nil }, Ask: func(q string) string {
 		if len(answers) == 0 {
 			return ""
 		}

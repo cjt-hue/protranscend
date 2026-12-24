@@ -465,7 +465,7 @@ func (s *Store) LastSeen(cat model.Category) (time.Time, error) {
 }
 
 // SaveEvents 保存一批系统日志事件，并记住读到哪里。重复的事件会被忽略。
-func (s *Store) SaveEvents(procs []Process, writes []Write, bookmark string) error {
+func (s *Store) SaveEvents(procs []model.Launch, writes []model.Write, bookmark string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -491,36 +491,14 @@ func (s *Store) SaveEvents(procs []Process, writes []Write, bookmark string) err
 	return tx.Commit()
 }
 
-// Process 是系统日志里的一次进程启动。
-type Process struct {
-	GUID        string    `json:"guid"`
-	Parent      string    `json:"parent"`
-	PID         int       `json:"pid"`
-	Image       string    `json:"image"`
-	Command     string    `json:"cmd"` // 已脱敏
-	Company     string    `json:"company,omitempty"`
-	ParentImage string    `json:"parentImage,omitempty"`
-	Started     time.Time `json:"started"`
-}
-
-// Write 是系统日志里的一次注册表写入或文件创建。
-type Write struct {
-	Record uint64    `json:"record"`
-	At     time.Time `json:"at"`
-	GUID   string    `json:"guid"`
-	Image  string    `json:"image"`
-	Target string    `json:"target"` // 小写
-	File   bool      `json:"file,omitempty"`
-}
-
 // Processes 返回某一时刻之后启动的进程。
-func (s *Store) Processes(since time.Time) ([]Process, error) {
-	return loadBodies[Process](s.db, `SELECT body FROM processes WHERE started>=? ORDER BY started`, since)
+func (s *Store) Processes(since time.Time) ([]model.Launch, error) {
+	return loadBodies[model.Launch](s.db, `SELECT body FROM processes WHERE started>=? ORDER BY started`, since)
 }
 
 // Writes 返回某一时刻之后的写入。
-func (s *Store) Writes(since time.Time) ([]Write, error) {
-	return loadBodies[Write](s.db, `SELECT body FROM writes WHERE at>=? ORDER BY at,record`, since)
+func (s *Store) Writes(since time.Time) ([]model.Write, error) {
+	return loadBodies[model.Write](s.db, `SELECT body FROM writes WHERE at>=? ORDER BY at,record`, since)
 }
 
 func loadBodies[T any](q querier, query string, since time.Time) ([]T, error) {
