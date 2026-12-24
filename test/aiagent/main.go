@@ -255,6 +255,7 @@ func solve(ctx context.Context, c client, symptom string, tools []tool) (result,
 			} else if f := byName[call.Function.Name]; f != nil {
 				log.Printf("  %s %s", call.Function.Name, call.Function.Arguments)
 				out = f(args)
+				log.Printf("    → %.400q", out)
 			} else {
 				out = "没有这个工具"
 			}
