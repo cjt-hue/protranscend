@@ -16,9 +16,10 @@ import (
 // 登记 App Paths，让 Win+R 不靠 PATH 就能找到；开始菜单里放一个“急救”入口。
 const appPathKey = `Software\Microsoft\Windows\CurrentVersion\App Paths\` + mainExe
 
-func rescueLink() (string, error) {
-	dir, err := windows.KnownFolderPath(windows.FOLDERID_Programs, 0)
-	return filepath.Join(dir, "whodid 急救.lnk"), err
+// 开始菜单里的两个入口。界面用不显示控制台窗口的程序打开。
+var links = []struct{ name, exe, args string }{
+	{"whodid 急救.lnk", mainExe, "rescue"},
+	{"whodid.lnk", quietExe, "ui"},
 }
 
 func addRescue(dir string) error {
@@ -31,12 +32,14 @@ func addRescue(dir string) error {
 	if err := k.SetStringValue("", exe); err != nil {
 		return err
 	}
-	link, err := rescueLink()
+	menu, err := windows.KnownFolderPath(windows.FOLDERID_Programs, 0)
 	if err != nil {
 		return err
 	}
-	if err := winapi.Shortcut(link, exe, "rescue"); err != nil {
-		return fmt.Errorf("建开始菜单快捷方式: %w", err)
+	for _, l := range links {
+		if err := winapi.Shortcut(filepath.Join(menu, l.name), filepath.Join(dir, l.exe), l.args); err != nil {
+			return fmt.Errorf("建开始菜单快捷方式: %w", err)
+		}
 	}
 	return nil
 }
@@ -45,12 +48,14 @@ func removeRescue() error {
 	if err := registry.DeleteKey(registry.CURRENT_USER, appPathKey); err != nil && !errors.Is(err, registry.ErrNotExist) {
 		return err
 	}
-	link, err := rescueLink()
+	menu, err := windows.KnownFolderPath(windows.FOLDERID_Programs, 0)
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	for _, l := range links {
+		if err := os.Remove(filepath.Join(menu, l.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }

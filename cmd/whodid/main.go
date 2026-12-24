@@ -42,6 +42,7 @@ AI 改了什么
   whodid show 42             查看一条变化的全部细节
 
 撤销（会先说明后果，由你确认）
+  whodid ui                  打开界面：出了什么事、时间线、AI 改动、体检（只能看）
   whodid rescue              电脑突然不对劲时用：列出最近改过的设置，挑选撤销
   whodid revert 42 43        按编号撤销
   whodid revert Anaconda     列出某个软件或 AI 工具造成的变化，挑选后撤销
@@ -241,6 +242,8 @@ func run(args []string, out, warn io.Writer) error {
 		return a.point()
 	case "alerts":
 		return a.alerts()
+	case "ui":
+		return a.ui()
 	case "diff":
 		return a.withStore(func(s *store.Store, _ engine.System) error { return a.diff(s) })
 	case "mark":
@@ -631,7 +634,7 @@ func (a *cli) purge(yes bool) error {
 	if err != nil {
 		return err
 	}
-	for _, f := range append(extra, path, path+"-wal", path+"-shm", filepath.Join(filepath.Dir(path), "watch.log"), filepath.Join(filepath.Dir(path), "watch.log.old")) {
+	for _, f := range append(extra, path, filepath.Join(filepath.Dir(path), "report.html"), path+"-wal", path+"-shm", filepath.Join(filepath.Dir(path), "watch.log"), filepath.Join(filepath.Dir(path), "watch.log.old")) {
 		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

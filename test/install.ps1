@@ -62,6 +62,10 @@ $out = '' | & "$dir\whodid.exe" rescue 2>&1 | Out-String
 $env:PATH = $oldPath
 Write-Host $out
 Check 'PATH 全空时急救命令仍能列出改动' ($out -match 'WHODID_BG')
+& "$dir\whodid.exe" ui "$env:TEMP\whodid-ui.html" | Out-Host
+Check '生成界面' ($LASTEXITCODE -eq 0 -and (Get-Content "$env:TEMP\whodid-ui.html" -Raw) -match 'WHODID_BG')
+$ui = "$([Environment]::GetFolderPath('Programs'))\whodid.lnk"
+Check '开始菜单里有界面入口' (Test-Path $ui)
 $proc = Get-Process whodidw
 Write-Host ("后台内存 {0:n1} MB，累计 CPU {1:n2} 秒" -f ($proc.PrivateMemorySize64 / 1MB), $proc.CPU)
 
@@ -76,7 +80,7 @@ if ($Enhanced) {
     & $Whodid sysmon off | Out-Host
     Check 'Sysmon 已停用' ($LASTEXITCODE -eq 0 -and -not (Get-Service Sysmon -ErrorAction SilentlyContinue))
 }
-Check '急救入口已删除' (-not (Test-Path $lnk) -and -not (Test-Path $appPath))
+Check '急救入口已删除' (-not (Test-Path $lnk) -and -not (Test-Path $ui) -and -not (Test-Path $appPath))
 Check '数据仍保留' (Test-Path "$env:LOCALAPPDATA\whodid\whodid.db")
 & $Whodid purge --yes | Out-Host
 Check '清空数据' (-not (Test-Path "$env:LOCALAPPDATA\whodid\whodid.db"))

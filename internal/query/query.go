@@ -210,6 +210,18 @@ func (d *DB) without(causes, raw []*model.Change, name string, want *resolve.Mat
 		}
 		st.Revert(p)
 	}
+	// PATH 丢掉目录时，里面的命令也从记录里消失了（记为附带变化）。撤掉 PATH 的改动后它们会回来。
+	snaps := map[int64]bool{}
+	for _, c := range raw {
+		if c.Category == model.Env {
+			snaps[c.SnapID] = true
+		}
+	}
+	for _, c := range d.Changes {
+		if snaps[c.SnapID] && c.Category == model.PathExe && c.Derived() {
+			st.Revert(c)
+		}
+	}
 	got := resolve.First(st, name)
 	switch {
 	case got == nil:

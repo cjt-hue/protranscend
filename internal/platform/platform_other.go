@@ -45,6 +45,7 @@ func Remove(*model.Change, string) error           { return errWindows }
 func ExplainBusy(err error, _ string) error      { return err }
 func RebootPending() []string                    { return nil }
 func Toast(string, string) error                 { return errWindows }
+func Open(string) error                          { return errWindows }
 func CreatePoint(string) (int, time.Time, error) { return 0, time.Time{}, errWindows }
 func Agents() (map[string]string, error)         { return nil, errWindows }
 
