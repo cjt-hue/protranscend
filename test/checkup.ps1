@@ -4,7 +4,7 @@ $env:WHODID_DATA = Join-Path $env:TEMP "whodid-checkup-$PID"
 $w = Join-Path $env:TEMP 'checkup'; New-Item -ItemType Directory -Force "$w\src" | Out-Null
 
 # 1. 程序崩溃：访问空指针，由 Windows 记录
-Set-Content "$w\src\main.c" 'int main(void) { volatile int *p = 0; *p = 1; return 0; }'
+Set-Content "$w\src\main.c" "#include <windows.h>`nint main(void) { volatile int *p = 0; SetErrorMode(0); *p = 1; return 0; }"
 gcc -O0 -o "$w\crashy.exe" "$w\src\main.c"
 1..2 | ForEach-Object { & "$w\crashy.exe" 2>$null | Out-Null; Write-Host "crashy 退出代码 $LASTEXITCODE" }
 & powershell -NoProfile -Command "[Environment]::FailFast('故意失败')" 2>$null | Out-Null
@@ -20,6 +20,7 @@ Start-Sleep 5
 foreach ($q in @(@('Application', 1000), @('Application', 1026), @('System', 7000), @('System', 7045), @('Application', 1033))) {
     Get-WinEvent -FilterHashtable @{ LogName = $q[0]; Id = $q[1] } -MaxEvents 1 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "样本 $($q[1])：$($_.ToXml())" }
 }
+Write-Host "crashy 的崩溃日志条数：$(@(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000 } -ErrorAction SilentlyContinue | Where-Object Message -match 'crashy').Count)"
 $t = Measure-Command { $r = Json checkup --since 30d --all }
 Write-Host ("第一次体检用时 {0:n1} 秒（含首次记录）" -f $t.TotalSeconds)
 $t = Measure-Command { & $Whodid checkup --all | Out-Host }

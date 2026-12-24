@@ -20,6 +20,8 @@ import (
 	"github.com/cjt-hue/protranscend/internal/store"
 )
 
+var reVar = regexp.MustCompile(`%([^%;]+)%`)
+
 var userDir = regexp.MustCompile(`(?i)(users\\\\)(runneradmin|runner~1)`)
 
 func keep(cat model.Category, key string, it *model.Item, query, name string) bool {
@@ -49,9 +51,20 @@ func main() {
 	full, err := s.StateAt(time.Now().Add(time.Second))
 	check(err)
 	st := model.State{}
+	// PATH 里引用到的变量即使只存了指纹也要带上，否则回放时看不到它变过。
+	refs := map[string]bool{}
+	for _, it := range full[model.Env] {
+		for _, m := range reVar.FindAllStringSubmatch(it.Get("value"), -1) {
+			refs[strings.ToUpper(m[1])] = true
+		}
+	}
+	want := func(cat model.Category, key string, it *model.Item) bool {
+		_, v, _ := strings.Cut(key, `\`)
+		return keep(cat, key, it, query, name) || cat == model.Env && refs[strings.ToUpper(v)]
+	}
 	for cat, items := range full {
 		for k, it := range items {
-			if keep(cat, k, it, query, name) {
+			if want(cat, k, it) {
 				if st[cat] == nil {
 					st[cat] = model.Items{}
 				}
@@ -63,7 +76,7 @@ func main() {
 	check(err)
 	var cs []*model.Change
 	for _, c := range all {
-		if keep(c.Category, c.Key, c.Current(), query, name) {
+		if want(c.Category, c.Key, c.Current()) {
 			cs = append(cs, c)
 		}
 	}

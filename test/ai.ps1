@@ -112,7 +112,7 @@ Check '之后又改过的值不动' (-not (Revert "$($two.change.id)" 'yes') -an
 $before = Raw Path
 AI "setx PATH C:\ai-only"
 Snap
-$mine = @((Json log --since 1h).entries) | Where-Object { $_.change.key -eq 'user\PATH' } | Select-Object -Last 1
+$mine = @((Json log --since 1h).entries) | Where-Object { $_.change.key -eq 'user\PATH' } | Sort-Object { $_.change.id } | Select-Object -Last 1
 $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true); $k.SetValue('Path', (Raw Path) + ';C:\later-tool', $k.GetValueKind('Path')); $k.Close()
 Check '后来加过内容时仍能撤销' (Revert "$($mine.change.id)" 'yes')
 Check 'PATH 恢复原有目录并保留后来加的' ((Raw Path) -eq "$before;C:\later-tool") (Raw Path)
