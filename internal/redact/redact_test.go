@@ -11,6 +11,7 @@ func TestCommand(t *testing.T) {
 		`app.exe --token=` + s, `app.exe --token ` + s, `app.exe /password:` + s, `app.exe --my-api-key "` + s + `"`,
 		`set DB_PASSWORD=` + s, `curl -H "Authorization: Bearer ` + s + `"`, `git clone https://me:` + s + `@host/x.git`,
 		`curl https://host/a?sig=` + s, `x sk-abcdefghij` + s, `app --secret '` + s + `'`,
+		`setx FOO ` + s, `"C:\Windows\system32\setx.exe" /m FOO "` + s + `"`, `setx FOO ` + s + ` /m`,
 	} {
 		if out := Command(in); strings.Contains(out, s) {
 			t.Errorf("没有脱敏: %q -> %q", in, out)
@@ -18,7 +19,7 @@ func TestCommand(t *testing.T) {
 	}
 	for _, in := range []string{
 		`"C:\Program Files\Git\git-bash.exe" --cd-to-home`, `C:\Windows\system32\svchost.exe -k netsvcs -p`,
-		`setx PATH "C:\a;C:\b"`, `msiexec /i C:\x\setup.msi /qn`,
+		`setx PATH "C:\a;C:\b"`, `setx /m JAVA_HOME C:\jdk8`, `msiexec /i C:\x\setup.msi /qn`,
 	} {
 		if out := Command(in); out != in {
 			t.Errorf("误删: %q -> %q", in, out)

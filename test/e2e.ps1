@@ -10,7 +10,7 @@ $t = Measure-Command { $s = Json snap }
 Write-Host ("再次记录用时 {0:n2} 秒" -f $t.TotalSeconds)
 $s.Took.PSObject.Properties | ForEach-Object { '{0,-10} {1,8:n1} ms' -f $_.Name, ($_.Value / 1e6) } | Out-Host
 Check '所有类别都能读取' (-not $s.Warnings) "$($s.Warnings)"
-Write-Host "两次记录之间的变化：$(@($s.Changes).Count)"
+Write-Host "两次记录之间的变化：$(@($s.Changes | ForEach-Object { $_.category + ' ' + $_.key }) -join '; ')"
 
 $w = Join-Path $env:TEMP 'e2e'; New-Item -ItemType Directory -Force "$w\new", "$w\svc" | Out-Null
 Copy-Item C:\Windows\System32\whoami.exe "$w\svc\demo.exe"
@@ -26,6 +26,7 @@ Copy-Item C:\Windows\System32\whoami.exe "$w\new\git.exe"
 setx WHODID_TOKEN secret-value-1 | Out-Null
 sc.exe create e2edemo binPath= "$w\svc\demo.exe" start= auto | Out-Null
 schtasks /create /f /tn e2etask /tr "$w\svc\demo.exe" /sc onlogon | Out-Null
+New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -ErrorAction SilentlyContinue | Out-Null
 New-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name e2erun -Value "$w\svc\demo.exe --token=abcdef123" | Out-Null
 $dl = Join-Path $env:USERPROFILE 'Downloads'; New-Item -ItemType Directory -Force $dl | Out-Null
 Copy-Item "$w\svc\demo.exe" "$dl\e2e-setup.exe"
@@ -55,8 +56,7 @@ Check '下载来源去掉了参数' ($d.change.new.a.host -eq 'https://dl.exampl
 Get-ChildItem $env:WHODID_DATA | ForEach-Object {
     $fs = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite'); $m = [IO.MemoryStream]::new(); $fs.CopyTo($m); $fs.Close()
     $txt = [Text.Encoding]::UTF8.GetString($m.ToArray())
-    # setx 的命令行里直接写了变量值，属于已知限制，因此只检查 --token= 的写法
-    Check "没有明文密钥：$($_.Name)" (-not $txt.Contains('abcdef123'))
+    Check "没有明文密钥：$($_.Name)" (-not ($txt.Contains('abcdef123') -or $txt.Contains('secret-value-1')))
 }
 
 # proc 与 port

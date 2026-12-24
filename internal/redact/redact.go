@@ -50,8 +50,14 @@ var (
 	reKnown = regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+)`)
 )
 
+// setx NAME VALUE：值就是环境变量的内容，按同样的白名单处理。
+var reSetx = regexp.MustCompile(`(?i)(\bsetx(?:\.exe)?"?\s+(?:/m\s+)?"?([^\s"/]+)"?\s+)("[^"]*"|[^\s"/]+)`)
+
 // Command 去掉命令行里疑似密钥的部分。规则宁可多删。
 func Command(s string) string {
+	if m := reSetx.FindStringSubmatchIndex(s); m != nil && !PlainEnv(s[m[4]:m[5]]) {
+		s = s[:m[6]] + "***" + s[m[7]:]
+	}
 	s = reUserInfo.ReplaceAllString(s, `${1}***@`)
 	s = reURLQuery.ReplaceAllString(s, `$1`)
 	s = reBearer.ReplaceAllString(s, `${1}***`)
