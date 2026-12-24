@@ -1,0 +1,19 @@
+name: 打开方式探针
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['test/assocprobe.ps1']
+permissions: { contents: read }
+jobs:
+  probe:
+    strategy:
+      matrix: { os: [windows-latest, windows-11-arm] }
+      fail-fast: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - { run: ./build.ps1, shell: pwsh }
+      - { run: ./test/assocprobe.ps1, shell: pwsh }
