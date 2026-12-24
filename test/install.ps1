@@ -22,7 +22,9 @@ Check 'PATH 已加入' ((UserPath).Split(';') -contains $dir)
 Check 'PATH 类型不变' ($k0 -eq 'None' -or (UserPathKind) -eq $k0)
 if ($Enhanced) { Check '计划任务已创建' (Get-ScheduledTask whodid -ErrorAction SilentlyContinue) }
 else { Check '自启项已创建' ((Get-ItemProperty $run).whodid -like '*whodidw.exe" watch') }
-Start-Sleep 12
+$sw = [Diagnostics.Stopwatch]::StartNew()
+do { Start-Sleep 1; & $Whodid log 2>$null | Out-Null } while ($LASTEXITCODE -and $sw.Elapsed.TotalSeconds -lt 90)
+Write-Host ("安装后 {0:n0} 秒完成首次记录" -f $sw.Elapsed.TotalSeconds)
 & $Whodid status | Out-Host
 $proc = Get-Process whodidw -ErrorAction SilentlyContinue
 Check '后台正在运行' $proc
