@@ -47,9 +47,32 @@ func norm(p string) string {
 	return strings.ToLower(filepath.Clean(strings.ReplaceAll(p, "/", string(filepath.Separator))))
 }
 
+// canonical 把路径换成文件系统里的标准写法；文件已经删除时，从仍然存在的上级目录开始换。
+func canonical(p string, known map[string]string) string {
+	if p == "" || !filepath.IsAbs(p) {
+		return p
+	}
+	if v, ok := known[p]; ok {
+		return v
+	}
+	out := p
+	if v, err := filepath.EvalSymlinks(p); err == nil {
+		out = v
+	} else if d := filepath.Dir(p); d != p {
+		out = filepath.Join(canonical(d, known), filepath.Base(p))
+	}
+	known[p] = out
+	return out
+}
+
 // Group 把文件变化归到各次 AI 会话，最近的在前；other 是看不出和 AI 有关的变化。
 func Group(changes []store.FileChange, cmds []agent.Command) (list []*Session, other []Entry) {
 	byID := map[string]*Session{}
+	cmds = append([]agent.Command(nil), cmds...)
+	known := map[string]string{}
+	for i := range cmds { // 会话记录里可能是 RUNNER~1 这样的短写法，或经过链接的路径
+		cmds[i].File, cmds[i].Project = canonical(cmds[i].File, known), canonical(cmds[i].Project, known)
+	}
 	for _, c := range changes {
 		if c.Revert {
 			continue

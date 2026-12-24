@@ -129,8 +129,10 @@ Check '取消时不卸载' ((Revert '7-Zip' '') -and (Test-Path "$w\seven\7z.exe
 Check '卸载软件' (Revert '7-Zip' "$($sw.change.id)")
 Check '软件已不在' (-not (Test-Path "$w\seven\7z.exe"))
 Check '提示残留的文件夹' ($RevertOut -match 'seven' -and $RevertOut -match '可能是你的数据')
-$e = @((Json ai --since 1h).sessions | ForEach-Object { $_.entries }) | Where-Object { $_.change.id -eq $sw.change.id }
+$aiAll = @((Json ai --since 1h).sessions | ForEach-Object { $_.entries })
+$e = $aiAll | Where-Object { $_.change.id -eq $sw.change.id }
 Check '清单里有 AI 安装的软件' $e
+Check '撤销时移除的命令不算在 AI 头上' (-not ($aiAll | Where-Object { $_.change.category -eq 'pathexe' -and $_.change.kind -eq 'removed' }))
 & $Whodid ai --since 1h | Out-Host
 
 # 第 2 级：受保护文件夹里的文件

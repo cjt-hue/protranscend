@@ -33,6 +33,9 @@ const usage = `whodid：电脑突然不对劲时，查出是哪次改动造成�
   whodid proc xx.exe         这个程序属于哪个软件，靠什么自动启动（也可以写进程号）
   whodid port 8080           谁占用了这个端口
 
+体检
+  whodid checkup             现在环境里的问题，以及软件和系统以前报过的错误（包括安装本工具之前的）
+
 AI 改了什么
   whodid ai --since 7d       每次 AI 会话改了什么、改之前是什么、执行了哪条命令
   whodid show 42             查看一条变化的全部细节
@@ -226,6 +229,14 @@ func run(args []string, out, warn io.Writer) error {
 		return a.revert(console())
 	case "protect", "unprotect":
 		return a.protect(name == "unprotect", console())
+	case "checkup":
+		if len(a.args) > 0 {
+			return errors.New("checkup 不需要其他参数，可以加 --since 30d 或 --all")
+		}
+		if !sinceSet(fs) {
+			*since = "90d"
+		}
+		return a.checkup(*since)
 	case "files":
 		if !sinceSet(fs) {
 			*since = "7d"

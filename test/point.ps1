@@ -9,11 +9,11 @@ if ($os.ProductType -ne 1) {
     Finish; return
 }
 $env:WHODID_DATA = Join-Path $env:TEMP "whodid-point-$PID"
-& $Whodid point 2>&1 | Out-String | Set-Variable o; Write-Host "系统保护关闭时：$o"
+& $Whodid point 2>&1 | Out-String | Set-Variable o1; Write-Host "没有调整设置时：$o1"
 & $ps -NoProfile -Command "Enable-ComputerRestore -Drive '$env:SystemDrive\'" | Out-Host
 $t = Measure-Command { & $Whodid point 2>&1 | Out-String | Set-Variable o }
 Write-Host ("用时 {0:n1} 秒：{1}" -f $t.TotalSeconds, $o)
-Check '建立还原点' ($o -match '已建立系统还原点') $o
+Check '建立还原点' ("$o1$o" -match '已建立系统还原点') $o
 $l = Last; Write-Host "系统里的还原点：$l"
 Check '系统里能看到' ($l -match 'whodid')
 & $Whodid point 2>&1 | Out-String | Set-Variable o
@@ -33,7 +33,10 @@ $sw = [Diagnostics.Stopwatch]::StartNew(); $n = $n0
 while ($n -le $n0 -and $sw.Elapsed.TotalSeconds -lt 80) { Start-Sleep 3; $n = @(Last | ConvertFrom-Json).Count }
 Check 'AI 工具启动后自动建立还原点' ($n -gt $n0) (Get-Content "$env:LOCALAPPDATA\whodid\watch.log" -Raw)
 Write-Host ("{0:n0} 秒后看到" -f $sw.Elapsed.TotalSeconds)
+while (-not (Get-Content "$env:LOCALAPPDATA\whodid\watch.log" -Raw) -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep 3 }
 Get-Content "$env:LOCALAPPDATA\whodid\watch.log" | Out-Host
+Write-Host ("{0:n0} 秒后写了日志" -f $sw.Elapsed.TotalSeconds)
+Check '记下了是谁启动的' ((Get-Content "$env:LOCALAPPDATA\whodid\watch.log" -Raw) -match 'Claude Code 启动，已建立还原点')
 Stop-Process $p -ErrorAction SilentlyContinue
 & $Whodid status | Out-Host
 & "$env:ProgramFiles\whodid\whodid.exe" uninstall | Out-Host

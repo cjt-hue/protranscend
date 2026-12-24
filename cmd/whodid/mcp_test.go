@@ -48,7 +48,7 @@ func TestMCPTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 10 {
+	if len(res.Tools) != 11 {
 		t.Errorf("工具数量 %d", len(res.Tools))
 	}
 	for _, tool := range res.Tools {

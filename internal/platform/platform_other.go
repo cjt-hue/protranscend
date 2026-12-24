@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cjt-hue/protranscend/internal/engine"
+	"github.com/cjt-hue/protranscend/internal/health"
 	"github.com/cjt-hue/protranscend/internal/model"
 )
 
@@ -43,3 +44,6 @@ func Remove(*model.Change, string) error           { return errWindows }
 
 func CreatePoint(string) (int, time.Time, error) { return 0, time.Time{}, errWindows }
 func Agents() (map[string]string, error)         { return nil, errWindows }
+
+func HealthEvents() ([]health.Event, time.Time, []string) { return nil, time.Time{}, nil }
+func InstallDates(model.State) []health.Install           { return nil }

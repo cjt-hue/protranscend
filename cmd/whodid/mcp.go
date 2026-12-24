@@ -22,6 +22,7 @@ const mcpInstructions = `whodid 记录了这台 Windows 电脑的历史变化（
 - 文件的打开方式变了：trace_file_type
 - 不认识的进程：inspect_process；端口被占用：inspect_port
 - 想知道 AI 工具（包括你自己）改过什么：ai_changes；一条变化的完整旧值和新值：change_details
+- 软件崩溃、蓝屏、报错，或想全面检查：checkup。其中标明“时间接近”的改动只是线索，不能说成原因
 - 说不清是什么问题：先用 recent_changes 看最近的变化，或用 compare_since 和正常的时候对比
 
 怎么解释：
@@ -54,6 +55,10 @@ type (
 		Since string `json:"since,omitempty" jsonschema:"从什么时候开始，例如 7d、12h；默认 7d"`
 		Agent string `json:"agent,omitempty" jsonschema:"只看一个工具，例如 Claude Code"`
 		All   bool   `json:"all,omitempty" jsonschema:"为 true 时不省略"`
+	}
+	checkupInput struct {
+		Since string `json:"since,omitempty" jsonschema:"从什么时候开始，例如 30d；默认 90d"`
+		All   bool   `json:"all,omitempty" jsonschema:"为 true 时连通常可以忽略的也列出"`
 	}
 	detailInput struct {
 		ID int64 `json:"id" jsonschema:"变化的编号，即其他工具结果里 # 后面的数字"`
@@ -97,6 +102,17 @@ func newMCPServer() *mcp.Server {
 			}
 			if in.Agent != "" {
 				args = append(args, "--", in.Agent)
+			}
+			return args
+		})
+	addTool(s, "checkup", "体检：列出现在环境里的问题（PATH、代理、找不到程序的服务等），以及 Windows 日志里软件崩溃、蓝屏、服务失败等以前的错误，包括安装本工具之前的，并给出出错之前的改动。",
+		func(in checkupInput) []string {
+			if in.Since == "" {
+				in.Since = "90d"
+			}
+			args := []string{"checkup", "--since=" + in.Since}
+			if in.All {
+				args = append(args, "--all")
 			}
 			return args
 		})

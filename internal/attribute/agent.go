@@ -46,6 +46,14 @@ func (a *analyzer) linkAgent(c *model.Change, res *Result) *Agent {
 		ag = a.fromChain(a.chain(a.roots[res.Group]), High, "安装程序由它启动")
 	case strings.HasPrefix(res.Group, "proc:"):
 		ag = a.fromChain(a.chain(strings.TrimPrefix(res.Group, "proc:")), Medium, "由系统进程代为写入，但几秒前它运行过提到这项改动的命令")
+	case c.Category == model.Software:
+		// 软件由系统的安装服务写入，找当时由 AI 启动的安装命令。
+		for i := len(a.in.Processes) - 1; i >= 0 && ag == nil; i-- {
+			p := &a.in.Processes[i]
+			if !p.Started.After(c.At) && p.Started.After(c.After.Add(-15*time.Second)) && c.At.Sub(c.After) < 11*time.Minute && reInstall.MatchString(p.Command) {
+				ag = a.fromChain(a.chain(p.GUID), Medium, "软件出现时，它启动的安装命令正在运行")
+			}
+		}
 	default:
 		if p := a.mentionedBy(c); p != nil {
 			ag = a.fromChain(a.chain(p.GUID), Medium, "这段时间里它运行过提到这项改动的命令")
@@ -202,6 +210,10 @@ func (a *analyzer) inherit(out map[int64]*Result) {
 				}
 			}
 			if pkg == nil {
+				continue
+			}
+			if id := pkg.Extra["revert"]; id != "" { // 撤销安装时一起移除的
+				out[c.ID] = revertResult(id)
 				continue
 			}
 			if r.Level == Unknown {

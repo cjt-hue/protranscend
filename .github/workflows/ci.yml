@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [e2e.ps1, e2e.ps1 -Sysmon, ai.ps1, ai.ps1 -Sysmon, install.ps1, install.ps1 -Enhanced]
+        script: [e2e.ps1, e2e.ps1 -Sysmon, ai.ps1, ai.ps1 -Sysmon, checkup.ps1, install.ps1, install.ps1 -Enhanced]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
