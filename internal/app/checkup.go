@@ -37,6 +37,7 @@ func (a App) Checkup(s *store.Store, sys engine.System, since string) (ans Check
 		return
 	}
 	ans.Issues = health.Check(d.State, Probe())
+	ans.Issues = append(ans.Issues, shadowed(d, d.Now.Add(-14*24*time.Hour))...)
 	for i := range ans.Issues {
 		ans.Issues[i].Change = causeOf(d, ans.Issues[i])
 	}
