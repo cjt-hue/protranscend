@@ -233,13 +233,17 @@ func describeEnv(c *model.Change, name, verb string) string {
 					where = "（在最后面）"
 				}
 			}
-			parts = append(parts, "新增 "+strings.Join(added, "、")+where)
+			if len(added) > 5 {
+				parts = append(parts, fmt.Sprintf("新增 %d 个目录：%s 等", len(added), dirList(added[:3])))
+			} else {
+				parts = append(parts, "新增 "+dirList(added)+where)
+			}
 		}
 		if len(removed) > 0 {
 			if n := len(resolve.SplitPath(pathOf(c.Old))); len(removed) > 5 {
-				parts = append(parts, fmt.Sprintf("原有 %d 个目录中少了 %d 个：%s 等", n, len(removed), strings.Join(removed[:3], "、")))
+				parts = append(parts, fmt.Sprintf("原有 %d 个目录中少了 %d 个：%s 等", n, len(removed), dirList(removed[:3])))
 			} else {
-				parts = append(parts, "移除 "+strings.Join(removed, "、"))
+				parts = append(parts, "移除 "+dirList(removed))
 			}
 		}
 		if reordered {
@@ -257,9 +261,9 @@ func describeEnv(c *model.Change, name, verb string) string {
 	}
 	if c.Current().Get("hash") != "" {
 		if c.Kind == model.Modified {
-			return label + " 的值变了（内容不保存）"
+			return label + " 的值变了（内容不显示）"
 		}
-		return verb + label + "（内容不保存）"
+		return verb + label + "（内容不显示）"
 	}
 	switch c.Kind {
 	case model.Added:
@@ -268,4 +272,16 @@ func describeEnv(c *model.Change, name, verb string) string {
 		return fmt.Sprintf("移除%s（原值 %s）", label, c.Old.Get("value"))
 	}
 	return label + "：" + arrow(pathOf(c.Old), pathOf(c.New))
+}
+
+// dirList 列出几个目录；长得不正常的只显示开头。
+func dirList(dirs []string) string {
+	out := make([]string, len(dirs))
+	for i, d := range dirs {
+		if r := []rune(d); len(r) > 120 {
+			d = string(r[:120]) + "…"
+		}
+		out[i] = d
+	}
+	return strings.Join(out, "、")
 }

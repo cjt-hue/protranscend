@@ -14,6 +14,9 @@ import (
 
 // Session 是一次 AI 会话造成的全部变化。
 type Session struct {
+	ID      string    `json:"id,omitempty"`
+	Point   time.Time `json:"restorePoint,omitzero"` // 会话开始前最近的系统还原点
+	Files   int       `json:"files,omitempty"`       // 受保护的文件夹里改了多少个文件
 	Agent   string    `json:"agent"`
 	Project string    `json:"project,omitempty"`
 	First   time.Time `json:"first"`
@@ -48,7 +51,7 @@ func (d *DB) AI(since time.Time, name string) AIAnswer {
 		key := ag.Name + "\x00" + ag.Session
 		s := byKey[key]
 		if s == nil {
-			s = &Session{Agent: ag.Name, First: c.When()}
+			s = &Session{ID: ag.Session, Agent: ag.Name, First: c.When()}
 			byKey[key] = s
 			a.Sessions = append(a.Sessions, s)
 		}
@@ -123,6 +126,12 @@ func AIText(d *DB, a AIAnswer, since time.Time, all bool) string {
 			when += " 到 " + l
 		}
 		p.line("%s（%s，%d 处变化）", head, when, len(s.Entries))
+		if !s.Point.IsZero() {
+			p.line("  之前的系统还原点：%s（需要整体退回时，运行 rstrui.exe 选择它）", Clock(s.Point, d.Now))
+		}
+		if s.Files > 0 {
+			p.line("  另外改了 %d 个文件：用 whodid files 查看，用 whodid restore 恢复", s.Files)
+		}
 		show := s.Entries
 		if !all && len(show) > 20 {
 			show = show[:20]
@@ -266,6 +275,9 @@ func (d *DB) Match(name string) (sure, maybe []Entry) {
 		if r.Level != attribute.Unknown && (groups[r.Group] || has(r.Source)) || r.Agent != nil && r.Agent.Level != attribute.Unknown && has(r.Agent.Name) {
 			sure = append(sure, d.entry(c))
 			continue
+		}
+		if r.Agent != nil && r.Agent.Level != attribute.Unknown || d.Reverted(c.ID) != nil {
+			continue // 已经知道是 AI 直接改的，或已经撤销
 		}
 		for _, m := range r.Maybe {
 			if has(m) {

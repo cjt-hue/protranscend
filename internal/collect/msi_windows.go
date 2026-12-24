@@ -34,6 +34,7 @@ func fillMSIDirs(now, prev model.Items) {
 		return
 	}
 	counts := map[string]map[string]int{}
+	common := map[string]string{} // 全部文件共同的上级目录
 	users, err := registry.OpenKey(registry.LOCAL_MACHINE, installerData, registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
 		return
@@ -57,6 +58,11 @@ func fillMSIDirs(now, prev model.Items) {
 					continue
 				}
 				if d := programDir(path); d != "" {
+					if old, ok := common[strings.ToUpper(p)]; ok {
+						common[strings.ToUpper(p)] = commonDir(old, model.WinDir(path))
+					} else {
+						common[strings.ToUpper(p)] = model.WinDir(path)
+					}
 					m := counts[strings.ToUpper(p)]
 					if m == nil {
 						m = map[string]int{}
@@ -73,6 +79,10 @@ func fillMSIDirs(now, prev model.Items) {
 			if n > m[best] || n == m[best] && d < best {
 				best = d
 			}
+		}
+		// 装在更深的位置时（例如 D:\工具\7-Zip），共同的上级目录更准确。
+		if d := common[p]; model.Within(d, best) && attribute.Specific(d, WinDir()) {
+			best = d
 		}
 		want[p].Attrs["msidir"] = best
 	}
@@ -108,4 +118,14 @@ func programDir(path string) string {
 		}
 	}
 	return ""
+}
+
+// commonDir 返回两个目录共同的上级目录。
+func commonDir(a, b string) string {
+	x, y := strings.Split(a, `\`), strings.Split(b, `\`)
+	n := 0
+	for n < len(x) && n < len(y) && strings.EqualFold(x[n], y[n]) {
+		n++
+	}
+	return strings.Join(x[:n], `\`)
 }

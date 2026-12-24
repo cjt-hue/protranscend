@@ -147,7 +147,8 @@ func packagePlaces(st model.State) []place {
 	}
 	add("npm", filepath.Join(roaming, "npm", "node_modules"))
 	for _, e := range resolve.PathEntries(st) {
-		if _, err := os.Stat(filepath.Join(e.Dir, "node.exe")); err == nil {
+		// 全局安装的位置可以用 npm config set prefix 改到任何地方，共同点是命令文件旁边有 node_modules。
+		if _, err := os.Stat(filepath.Join(e.Dir, "node_modules")); err == nil {
 			add("npm", filepath.Join(e.Dir, "node_modules"))
 		}
 		if fi, err := os.Stat(filepath.Join(e.Dir, "python.exe")); err == nil && fi.Size() > 0 {

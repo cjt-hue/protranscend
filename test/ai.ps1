@@ -23,6 +23,7 @@ $session = [guid]::NewGuid().ToString(); $rec = "$env:USERPROFILE\.claude\projec
 New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
 $n = 0
 function AI([string]$command) { # 让“AI”执行一条命令
+    if ($script:batch -is [Collections.ArrayList]) { [void]$script:batch.Add($command); return }
     $id = "t$((++$script:n))"
     if (-not $Sysmon) {
         @{ type = 'assistant'; sessionId = $session; cwd = 'C:\demo'; timestamp = [DateTime]::UtcNow.ToString('o'); message = @{ content = @(@{ type = 'tool_use'; id = $id; name = 'Bash'; input = @{ command = $command } }) } } | ConvertTo-Json -Depth 9 -Compress | Add-Content $rec
@@ -48,7 +49,8 @@ $git0 = Get-Content "$env:USERPROFILE\.gitconfig" -Raw
 $hosts0 = Get-Content $hosts -Raw
 Snap; Start-Sleep 1
 
-# AI 干的事
+# AI 干的事。有 Sysmon 时由同一个进程执行全部命令，和真实的一次会话一样
+if ($Sysmon) { $script:batch = [Collections.ArrayList]@() }
 AI "setx PATH `"$('C:\only\' + ('x' * 1200))`""        # setx 会截断到 1024 个字符（anthropics/claude-code 问题 6463 的情形）
 AI "setx DEMO_API_KEY new-secret-value"
 AI "Set-ItemProperty '$inet' ProxyServer 127.0.0.1:7890; Set-ItemProperty '$inet' ProxyEnable 1"
@@ -58,6 +60,7 @@ AI "npm install -g cowsay@1.6.0"
 AI "Remove-ItemProperty '$run' -Name demoapp"
 AI "sc.exe create aidemo binPath= '$w\app\demo.exe'"
 AI "schtasks /create /f /tn aitask /tr '$w\app\demo.exe' /sc onlogon"
+if ($Sysmon) { $all = $batch -join "`n"; $script:batch = $null; AI $all }
 Start-Sleep 3
 
 $list = Json ai --since 1h
@@ -126,5 +129,36 @@ Check '取消时不卸载' ((Revert '7-Zip' '') -and (Test-Path "$w\seven\7z.exe
 Check '卸载软件' (Revert '7-Zip' "$($sw.change.id)")
 Check '软件已不在' (-not (Test-Path "$w\seven\7z.exe"))
 Check '提示残留的文件夹' ($RevertOut -match 'seven' -and $RevertOut -match '可能是你的数据')
+$e = @((Json ai --since 1h).sessions | ForEach-Object { $_.entries }) | Where-Object { $_.change.id -eq $sw.change.id }
+Check '清单里有 AI 安装的软件' $e
 & $Whodid ai --since 1h | Out-Host
+
+# 第 2 级：受保护文件夹里的文件
+$proj = "$w\proj"; New-Item -ItemType Directory -Force "$proj\src" | Out-Null
+Set-Content "$proj\src\main.go" "package main`nfunc main() {}"; Set-Content "$proj\notes.txt" 重要笔记; Set-Content "$proj\mine.txt" 1
+& $Whodid protect $proj | Out-Host
+Check '开始保护文件夹' ($LASTEXITCODE -eq 0)
+Start-Sleep 1
+$rec2 = "$env:USERPROFILE\.claude\projects\C--demo\$([guid]::NewGuid()).jsonl"; $s2 = (Split-Path $rec2 -LeafBase)
+function Rec($uses) { @{ type = 'assistant'; sessionId = $s2; cwd = $proj; timestamp = [DateTime]::UtcNow.ToString('o'); message = @{ content = @($uses) } } | ConvertTo-Json -Depth 9 -Compress | Add-Content $rec2 }
+Rec @{ type = 'tool_use'; id = 'f1'; name = 'Edit'; input = @{ file_path = "$proj\src\main.go" } }
+Set-Content "$proj\src\main.go" 坏了
+Rec @{ type = 'tool_use'; id = 'f2'; name = 'Write'; input = @{ file_path = "$proj\new.go" } }
+Set-Content "$proj\new.go" x
+Rec @{ type = 'tool_use'; id = 'f3'; name = 'Bash'; input = @{ command = 'rm notes.txt' } }
+Remove-Item "$proj\notes.txt"
+Start-Sleep 4; Set-Content "$proj\mine.txt" 我自己改的
+$t = Measure-Command { $f = Json files --since 1h }
+& $Whodid files --since 1h | Out-Host
+Write-Host ("列出文件变化用时 {0:n2} 秒" -f $t.TotalSeconds)
+Check '文件归到这次会话' (@($f.sessions).Count -eq 1 -and @($f.sessions[0].entries | Where-Object level -ne 'unknown').Count -eq 3) ($f | ConvertTo-Json -Depth 9 -Compress)
+Check '自己改的文件不算在 AI 头上' (@($f.other).Count -eq 1 -and $f.other[0].change.path -like '*mine.txt')
+$env:WHODID_TEST_CMD = 'restore'
+Check '按会话恢复文件' (Revert $s2.Substring(0, 8) 'yes')
+Check '改坏的文件已恢复' ((Get-Content "$proj\src\main.go" -Raw) -match 'func main')
+Check '删掉的文件已找回' ((Get-Content "$proj\notes.txt" -Raw).Trim() -eq '重要笔记')
+Check '新建的文件已移除' (-not (Test-Path "$proj\new.go"))
+Check '自己改的文件没有动' ((Get-Content "$proj\mine.txt" -Raw).Trim() -eq '我自己改的')
+$env:WHODID_TEST_CMD = $null
+& $Whodid ai --since 1h --all | Select-Object -Last 12 | Out-Host
 Finish

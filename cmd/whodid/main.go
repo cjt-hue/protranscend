@@ -40,6 +40,13 @@ AI 改了什么
 撤销（会先说明后果，由你确认）
   whodid revert 42 43        按编号撤销
   whodid revert Anaconda     列出某个软件或 AI 工具造成的变化，挑选后撤销
+  whodid point               建一个系统还原点；增强模式下 AI 工具启动时会自动建（whodid point off 可关闭）
+
+保护文件
+  whodid protect D:\项目     备份一个文件夹，之后持续保存历史版本；不写文件夹时列出已保护的
+  whodid files --since 7d    每次 AI 会话改了哪些文件
+  whodid restore a1b2c3d4    恢复一次会话改过的全部文件；写 F12 时只恢复一个
+  whodid unprotect D:\项目   停止保护并删除历史版本
 
 时间线
   whodid log --since 3d      最近三天的变化，按来源分组
@@ -198,6 +205,9 @@ func run(args []string, out, warn io.Writer) error {
 				return err
 			}
 			ans := d.AI(t, strings.Join(a.args, " "))
+			if err := addExtras(s, sys, &ans, t); err != nil {
+				fmt.Fprintln(a.warn, "注意：", err)
+			}
 			return a.print(ans, func() string { return query.AIText(d, ans, t, a.all) })
 		})
 	case "show":
@@ -214,6 +224,21 @@ func run(args []string, out, warn io.Writer) error {
 		})
 	case "revert":
 		return a.revert(console())
+	case "protect", "unprotect":
+		return a.protect(name == "unprotect", console())
+	case "files":
+		if !sinceSet(fs) {
+			*since = "7d"
+		}
+		t, err := query.ParseTime(*since, time.Now(), nil)
+		if err != nil {
+			return err
+		}
+		return a.files(t)
+	case "restore":
+		return a.restore(console())
+	case "point":
+		return a.point()
 	case "diff":
 		return a.withStore(func(s *store.Store, _ engine.System) error { return a.diff(s) })
 	case "mark":
@@ -426,6 +451,7 @@ func (a *app) watch() error {
 			return err
 		}
 		a.say("正在后台记录，按 Ctrl+C 停止")
+		go guard(ctx, s, sys, logf)
 		lastWarn := ""
 		engine.New(s, sys).Watch(ctx, engine.DefaultWatch, notify, func(o *engine.Outcome, err error) {
 			now := time.Now().Format("2006-01-02 15:04:05")
@@ -516,6 +542,21 @@ func (a *app) status(s *store.Store, sys engine.System) error {
 		running = "正在运行"
 	}
 	a.say("后台记录：" + running)
+	if folders, err := s.Folders(); err != nil {
+		return err
+	} else if len(folders) > 0 {
+		a.say("受保护的文件夹：" + strings.Join(folders, "、"))
+	}
+	if ps, err := points(s); err != nil {
+		return err
+	} else if len(ps) > 0 {
+		a.say("最近的还原点：" + query.Clock(ps[len(ps)-1].At, now))
+	}
+	if msg, err := s.Meta("points:error"); err != nil {
+		return err
+	} else if msg != "" {
+		a.say("还原点：" + msg)
+	}
 	a.say("Sysmon：" + platform.SysmonState())
 	if st.First.IsZero() {
 		a.say("还没有任何记录")
@@ -544,7 +585,7 @@ func (a *app) purge(yes bool) error {
 		return err
 	}
 	if !yes {
-		fmt.Fprintf(a.out, "将永久删除全部记录和撤销时留下的备份（%s），不能恢复。输入 yes 继续：", path)
+		fmt.Fprintf(a.out, "将永久删除全部记录、受保护文件夹的历史版本和撤销时留下的备份（%s），不能恢复。输入 yes 继续：", path)
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "yes" {
 			a.say("已取消")
@@ -562,8 +603,10 @@ func (a *app) purge(yes bool) error {
 			return err
 		}
 	}
-	if err := os.RemoveAll(filepath.Join(filepath.Dir(path), "removed")); err != nil {
-		return err
+	for _, d := range []string{"removed", "files"} {
+		if err := os.RemoveAll(filepath.Join(filepath.Dir(path), d)); err != nil {
+			return err
+		}
 	}
 	a.say("已清空")
 	return nil

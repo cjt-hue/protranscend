@@ -44,7 +44,7 @@ func TestDescribe(t *testing.T) {
 		{model.Change{Category: model.Env, Key: `user\PATH`, Kind: model.Modified, Old: env("name", "Path", "value", `C:\a;C:\b`), New: env("name", "Path", "value", `C:\b;C:\a;C:\c`)},
 			`用户 PATH 新增 C:\c（在最后面）；目录顺序改变`},
 		{model.Change{Category: model.Env, Key: `user\API_KEY`, Kind: model.Modified, Old: env("name", "API_KEY", "hash", "1"), New: env("name", "API_KEY", "hash", "2")},
-			`用户环境变量 API_KEY 的值变了（内容不保存）`},
+			`用户环境变量 API_KEY 的值变了（内容不显示）`},
 		{model.Change{Category: model.Env, Key: `system\PATH`, Kind: model.Modified, Old: env("name", "Path", "value", `%SystemRoot%`), New: env("name", "Path", "value", `%SystemRoot%`, "type", "REG_SZ")},
 			`系统 PATH 的类型被改成 REG_SZ，其中的 %变量% 不再展开，对应目录全部失效`},
 		{model.Change{Category: model.Software, Kind: model.Modified, Old: env("name", "X", "version", "1"), New: env("name", "X", "version", "2")}, `更新软件 X，1 → 2`},

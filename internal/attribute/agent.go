@@ -2,6 +2,7 @@ package attribute
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -57,18 +58,18 @@ func (a *analyzer) linkAgent(c *model.Change, res *Result) *Agent {
 		return nil // 日志已经证明是别的程序写的
 	}
 
-	cmd, exactMatch := a.sessionCommand(c, ag)
+	cmd, why := a.sessionCommand(c, ag)
 	if cmd == nil {
 		return ag
 	}
 	if ag == nil {
-		ag = &Agent{Name: cmd.Agent, Level: Medium, Text: "它的会话记录里，这段时间执行过提到这项改动的命令"}
-		if !exactMatch {
+		ag = &Agent{Name: cmd.Agent, Level: Medium, Text: why}
+		if why == "" {
 			ag.Level, ag.Text = Unknown, "只是当时它正在执行命令，时间接近，不能当成结论"
 		}
 	}
 	ag.Session, ag.Project = cmd.Agent+":"+cmd.Session, cmd.Project
-	if exactMatch || ag.Command == "" {
+	if why != "" || ag.Command == "" {
 		ag.Command = short(cmd.Text)
 	}
 	return ag
@@ -114,31 +115,111 @@ func (a *analyzer) mentionedBy(c *model.Change) *store.Process {
 	return nil
 }
 
-// sessionCommand 在会话记录里找最可能造成变化的命令。exact 表示命令内容提到了这项改动。
-func (a *analyzer) sessionCommand(c *model.Change, ag *Agent) (cmd *agent.Command, exact bool) {
+// 安装或卸载软件的命令。
+var reInstall = regexp.MustCompile(`(?i)\b(winget|choco|scoop)(\.exe)?\s.*\b(install|upgrade|uninstall|remove|import)\b|\bmsiexec\b|\.msi\b|(setup|install(er)?)[\w.-]*\.exe\b|\badd-appx|\bremove-appx`)
+
+// sessionCommand 在会话记录里找最可能造成变化的命令。why 说明命令和这项改动的联系，为空表示只有时间接近。
+func (a *analyzer) sessionCommand(c *model.Change, ag *Agent) (cmd *agent.Command, why string) {
 	lo, hi := c.After, c.At
 	if w := a.findWrite(c); w != nil {
 		lo, hi = w.At, w.At
 	}
 	lo, hi = lo.Add(-slack), hi.Add(slack)
-	var near *agent.Command
+	const said = "它的会话记录里，这段时间执行过提到这项改动的命令"
+	var near, match, install *agent.Command
+	name := strings.ToLower(strings.TrimPrefix(c.Current().Get("name"), `\`))
 	for i := len(a.in.Commands) - 1; i >= 0; i-- {
 		x := &a.in.Commands[i]
 		if x.Start.After(hi) || x.End.Before(lo) || ag != nil && x.Agent != ag.Name {
 			continue
 		}
 		if mentions(c, x.Text, x.File) {
-			return x, true
+			if x.File != "" || hasWord(strings.ToLower(x.Text), name) {
+				return x, said // 写出了名称的命令，比只提到同一个程序的更可靠
+			}
+			if match == nil {
+				match = x
+			}
+		}
+		if install == nil && c.Category == model.Software && reInstall.MatchString(x.Text) {
+			install = x
 		}
 		if near == nil {
 			near = x
 		}
 	}
 	// 两次记录隔得太久时，“当时在执行命令”没有意义。
-	if ag == nil && hi.Sub(lo) > 11*time.Minute {
-		return nil, false
+	long := hi.Sub(lo) > 11*time.Minute
+	switch {
+	case match != nil:
+		return match, said
+	case install != nil && !long:
+		return install, "软件出现时，它正在执行安装命令"
+	case ag == nil && long:
+		return nil, ""
 	}
-	return near, false
+	return near, ""
+}
+
+// inherit 处理附带的变化：全局包带来的命令文件归到那个包，软件带来的服务等归到安装它的 AI。
+func (a *analyzer) inherit(out map[int64]*Result) {
+	sure := func(r *Result) bool { return r.Agent != nil && r.Agent.Level != Unknown }
+	shims := map[string][]*model.Change{} // 命令文件所在的目录 → 同一次记录里变化的包
+	owner := map[string]*Agent{}
+	for _, c := range a.in.Changes {
+		switch r := out[c.ID]; c.Category {
+		case model.Package:
+			it := c.Current()
+			dir := ""
+			switch it.Get("manager") {
+			case "npm":
+				dir = model.WinDir(it.Get("dir"))
+			case "pip":
+				dir = model.WinDir(model.WinDir(it.Get("dir"))) + `\Scripts`
+			default:
+				continue
+			}
+			k := fmt.Sprint(c.SnapID, model.NormDir(dir))
+			shims[k] = append(shims[k], c)
+		case model.Software:
+			if c.Kind == model.Added && sure(r) {
+				owner[r.Group] = r.Agent
+			}
+		}
+	}
+	for _, c := range a.in.Changes {
+		r := out[c.ID]
+		if c.Extra["revert"] != "" {
+			continue
+		}
+		var from *Agent
+		if c.Category == model.PathExe {
+			var pkg *model.Change
+			file := model.WinBase(c.Current().Get("path"))
+			for _, p := range shims[fmt.Sprint(c.SnapID, model.NormDir(model.WinDir(c.Key)))] {
+				if pkg == nil || hasWord(strings.ToLower(file), strings.ToLower(p.Current().Get("name"))) {
+					pkg = p
+				}
+			}
+			if pkg == nil {
+				continue
+			}
+			if r.Level == Unknown {
+				r.Source, r.Group, r.Level = "全局包 "+pkg.Current().Get("name"), "pkg:"+pkg.Key, Medium
+				r.Evidence = append(r.Evidence, Evidence{Kind: "package", Score: scoreCommand, Text: "和这个包同时出现，并且位于它存放命令的文件夹"})
+			}
+			if sure(out[pkg.ID]) {
+				from = out[pkg.ID].Agent
+			}
+		} else if strings.HasPrefix(r.Group, "sw:") && c.Category != model.Software && a.findWrite(c) == nil {
+			from = owner[r.Group]
+		}
+		if from != nil && !sure(r) {
+			x := *from
+			x.Level, x.Text = Medium, "随它安装的软件或包一起出现"
+			r.Agent = &x
+		}
+	}
 }
 
 // 软件名里不能说明身份的词。

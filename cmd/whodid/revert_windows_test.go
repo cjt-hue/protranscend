@@ -17,7 +17,11 @@ func TestRealRevert(t *testing.T) {
 	}
 	answers := strings.Split(os.Getenv("WHODID_TEST_ANSWERS"), "|")
 	a := &app{out: os.Stdout, warn: os.Stderr, args: strings.Split(args, "|")}
-	err := a.revert(prompter{quiet: true, wait: 2 * time.Minute, allowed: func() error { return nil }, ask: func(q string) string {
+	do := a.revert
+	if os.Getenv("WHODID_TEST_CMD") == "restore" {
+		do = a.restore
+	}
+	err := do(prompter{quiet: true, wait: 2 * time.Minute, allowed: func() error { return nil }, ask: func(q string) string {
 		if len(answers) == 0 {
 			return ""
 		}

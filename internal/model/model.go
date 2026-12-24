@@ -248,3 +248,8 @@ func WinDir(p string) string {
 	}
 	return ""
 }
+
+// WinAbs 判断是不是带盘符或网络位置的完整路径。
+func WinAbs(p string) bool {
+	return len(p) > 2 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') || strings.HasPrefix(p, `\\`)
+}

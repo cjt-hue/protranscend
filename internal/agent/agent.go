@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -74,6 +75,7 @@ type Command struct {
 	End     time.Time // 执行完的时间；没有记录时等于 Start
 	Text    string    // 已脱敏
 	File    string    // 直接修改的文件
+	call    string
 }
 
 // 单个会话文件只读最后这么多；更早的内容不会和刚发生的变化有关。
@@ -119,6 +121,24 @@ func Commands(home string, since time.Time) []Command {
 	read(filepath.Join(home, ".codex", "sessions"), parseCodex)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Start.Before(out[j].Start) })
 	return out
+}
+
+// Active 判断最近一段时间有没有会话记录在更新。用 Node.js 运行的 AI 工具只看进程名认不出来，靠这个补上。
+func Active(home string, since time.Time) bool {
+	found := false
+	for _, root := range []string{filepath.Join(home, ".claude", "projects"), filepath.Join(home, ".codex", "sessions")} {
+		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || filepath.Ext(p) != ".jsonl" {
+				return nil
+			}
+			if info, err := d.Info(); err == nil && info.ModTime().After(since) {
+				found = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+	}
+	return found
 }
 
 // lines 逐行读取，跳过不含 want 中任何一个词的行，以免解析大段无关内容。
@@ -193,6 +213,8 @@ func parseClaude(r io.Reader, session string) []Command {
 	return out
 }
 
+var rePatch = regexp.MustCompile(`(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$`)
+
 func parseCodex(r io.Reader, session string) []Command {
 	var out []Command
 	project := ""
@@ -208,6 +230,7 @@ func parseCodex(r io.Reader, session string) []Command {
 				Cwd       string `json:"cwd"`
 				CallID    string `json:"call_id"`
 				Arguments string `json:"arguments"`
+				Input     string `json:"input"`
 				Action    struct {
 					Command []string `json:"command"`
 				} `json:"action"`
@@ -228,6 +251,22 @@ func parseCodex(r io.Reader, session string) []Command {
 		case p.Type == "function_call_output" || p.Type == "local_shell_call_output":
 			if i, ok := open[p.CallID]; ok {
 				out[i].End = l.Timestamp
+			}
+			return
+		case p.Type == "custom_tool_call_output":
+			for i := range out {
+				if out[i].File != "" && out[i].call == p.CallID {
+					out[i].End = l.Timestamp
+				}
+			}
+			return
+		case p.Type == "custom_tool_call": // apply_patch：一次可以改多个文件
+			for _, m := range rePatch.FindAllStringSubmatch(p.Input, -1) {
+				f := strings.TrimSpace(m[1])
+				if !model.WinAbs(f) {
+					f = strings.TrimRight(project, `\/`) + `\` + f
+				}
+				out = append(out, Command{Agent: Codex, Session: session, Project: project, Start: l.Timestamp, End: l.Timestamp, File: f, Text: "修改文件 " + f, call: p.CallID})
 			}
 			return
 		case p.Type == "local_shell_call":

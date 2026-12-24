@@ -36,3 +36,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.script == 'e2e.ps1'
         with: { name: whodid-windows-x64, path: dist }
+  # 系统还原只有桌面版 Windows 才有，所以用 Windows 11 的机器测试。
+  windows11:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - run: ./build.ps1
+        shell: pwsh
+      - run: ./test/point.ps1
+        shell: pwsh

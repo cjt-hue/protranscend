@@ -125,6 +125,7 @@ func Analyze(in Input) map[int64]*Result {
 		}
 		out[c.ID].Agent = a.linkAgent(c, out[c.ID])
 	}
+	a.inherit(out)
 	return out
 }
 

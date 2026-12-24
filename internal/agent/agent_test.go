@@ -49,9 +49,18 @@ func TestCommands(t *testing.T) {
 {"timestamp":"2026-12-24T10:00:05Z","type":"response_item","payload":{"type":"function_call_output","call_id":"k1","output":"done"}}
 {"timestamp":"2026-12-24T10:00:06Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"dir\"}","call_id":"k2"}}
 `)
+	write(t, filepath.Join(home, ".codex", "sessions", "2026", "12", "23", "rollout-y.jsonl"), `{"timestamp":"2026-12-24T09:59:00Z","type":"session_meta","payload":{"id":"c2","cwd":"D:\\w"}}
+{"timestamp":"2026-12-24T10:02:00Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","call_id":"k3","input":"*** Begin Patch\n*** Update File: src/a.go\n@@\n*** Delete File: C:\\x\\b.go\n*** End Patch"}}
+`)
+	if !Active(home, time.Now().Add(-time.Minute)) || Active(home, time.Now().Add(time.Minute)) {
+		t.Error("Active 判断有误")
+	}
 	got := Commands(home, time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC))
-	if len(got) != 4 {
+	if len(got) != 6 {
 		t.Fatalf("%+v", got)
+	}
+	if got[4].File != `D:\w\src/a.go` || got[5].File != `C:\x\b.go` {
+		t.Errorf("%+v", got[4:])
 	}
 	if c := got[0]; c.Agent != ClaudeCode || c.Session != "s1" || c.Project != `C:\proj` || c.End.Sub(c.Start) != 8*time.Second || strings.Contains(c.Text, "topsecret1") {
 		t.Errorf("%+v", c)
