@@ -195,7 +195,7 @@ func Diff(cat Category, before, after Items) []*Change {
 		switch {
 		case o == nil:
 			out = append(out, &Change{Category: cat, Key: k, Kind: Added, New: n})
-		case !o.Equal(n):
+		case !o.Equal(n) && !(cat == Assoc && sameAssoc(o, n)):
 			out = append(out, &Change{Category: cat, Key: k, Kind: Modified, Old: o, New: n})
 		}
 	}
@@ -206,6 +206,16 @@ func Diff(cat Category, before, after Items) []*Change {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
+}
+
+// sameAssoc 忽略只有显示名称不同的打开方式：Windows 有时过一会儿才读得出名称，并不是谁改了。
+func sameAssoc(a, b *Item) bool {
+	for _, k := range []string{"exe", "progid", "class", "choice"} {
+		if a.Get(k) != b.Get(k) {
+			return false
+		}
+	}
+	return a.Get("exe") != ""
 }
 
 // 环境变量的 Key：作用范围加大写变量名。

@@ -400,13 +400,20 @@ func assoc(*Context) (model.Items, error) {
 	for _, t := range assocTypes {
 		exe := winapi.AssocQuery(t, winapi.AssocExecutable)
 		id := winapi.AssocQuery(t, winapi.AssocProgID)
-		if strings.EqualFold(filepath.Base(exe), "openwith.exe") || exe == "" && id == "" {
+		// choice 是用户在系统设置里的选择，class 是软件登记的默认值，两处决定了打开方式。
+		choice := regStr(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\`+t+`\UserChoice`, "ProgId")
+		class := regStr(registry.CURRENT_USER, `Software\Classes\`+t, "")
+		openWith := strings.EqualFold(filepath.Base(exe), "openwith.exe")
+		a := map[string]string{"choice": choice, "class": class}
+		switch {
+		case class != "" && (id == "" || openWith):
+			// 有程序改了默认值，但 Windows 不认：双击会弹出“打开方式”。这时接口给出的程序（例如记事本）并不会运行。
+			a["app"] = "没有确定的默认程序（双击时会先问用什么打开）"
+		case openWith || exe == "" && id == "":
 			continue
+		default:
+			a["exe"], a["progid"], a["app"] = exe, id, winapi.AssocQuery(t, winapi.AssocFriendlyApp)
 		}
-		a := map[string]string{"exe": exe, "progid": id, "app": winapi.AssocQuery(t, winapi.AssocFriendlyApp)}
-		// 下面两处决定了打开方式：choice 是用户在系统设置里的选择，class 是软件登记的默认值。
-		a["choice"] = regStr(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\`+t+`\UserChoice`, "ProgId")
-		a["class"] = regStr(registry.CURRENT_USER, `Software\Classes\`+t, "")
 		out.Add(t, a)
 	}
 	return out, nil

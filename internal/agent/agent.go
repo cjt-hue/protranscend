@@ -219,7 +219,18 @@ func parseCodex(r io.Reader, session string) []Command {
 	var out []Command
 	project := ""
 	open := map[string]int{}
-	want := [][]byte{[]byte(`"session_meta"`), []byte(`_call`)}
+	edited := map[string]bool{} // 同一次修改可能记两遍（调用和结果各一条）
+	edit := func(f, call string, at time.Time) {
+		if !model.WinAbs(f) {
+			f = strings.TrimRight(project, `\/`) + `\` + f
+		}
+		if edited[call+"\n"+f] {
+			return
+		}
+		edited[call+"\n"+f] = true
+		out = append(out, Command{Agent: Codex, Session: session, Project: project, Start: at, End: at, File: f, Text: "修改文件 " + f, call: call})
+	}
+	want := [][]byte{[]byte(`"session_meta"`), []byte(`_call`), []byte(`"patch_apply_end"`)}
 	lines(r, want, func(line []byte) {
 		var l struct {
 			Timestamp time.Time `json:"timestamp"`
@@ -231,7 +242,11 @@ func parseCodex(r io.Reader, session string) []Command {
 				CallID    string `json:"call_id"`
 				Arguments string `json:"arguments"`
 				Input     string `json:"input"`
-				Action    struct {
+				Name      string `json:"name"`
+				Success   *bool  `json:"success"`
+				// patch_apply_end：改了哪些文件
+				Changes map[string]json.RawMessage `json:"changes"`
+				Action  struct {
 					Command []string `json:"command"`
 				} `json:"action"`
 			} `json:"payload"`
@@ -255,18 +270,25 @@ func parseCodex(r io.Reader, session string) []Command {
 			return
 		case p.Type == "custom_tool_call_output":
 			for i := range out {
-				if out[i].File != "" && out[i].call == p.CallID {
+				if out[i].call != "" && out[i].call == p.CallID {
 					out[i].End = l.Timestamp
 				}
 			}
 			return
-		case p.Type == "custom_tool_call": // apply_patch：一次可以改多个文件
-			for _, m := range rePatch.FindAllStringSubmatch(p.Input, -1) {
-				f := strings.TrimSpace(m[1])
-				if !model.WinAbs(f) {
-					f = strings.TrimRight(project, `\/`) + `\` + f
+		case p.Type == "custom_tool_call":
+			if p.Name == "exec" { // 较新版本把命令写在一段脚本里执行，整段记下来
+				out = append(out, Command{Agent: Codex, Session: session, Project: project, Start: l.Timestamp, End: l.Timestamp, Text: redact.Script(p.Input), call: p.CallID})
+				return
+			}
+			for _, m := range rePatch.FindAllStringSubmatch(p.Input, -1) { // apply_patch：一次可以改多个文件
+				edit(strings.TrimSpace(m[1]), p.CallID, l.Timestamp)
+			}
+			return
+		case p.Type == "patch_apply_end":
+			if p.Success == nil || *p.Success {
+				for f := range p.Changes {
+					edit(f, p.CallID, l.Timestamp)
 				}
-				out = append(out, Command{Agent: Codex, Session: session, Project: project, Start: l.Timestamp, End: l.Timestamp, File: f, Text: "修改文件 " + f, call: p.CallID})
 			}
 			return
 		case p.Type == "local_shell_call":

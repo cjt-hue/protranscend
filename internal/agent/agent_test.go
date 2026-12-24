@@ -75,3 +75,17 @@ func TestCommands(t *testing.T) {
 		t.Error("没有新内容的会话应跳过", n)
 	}
 }
+
+// 较新版本的 Codex：命令包在 exec 脚本里，改文件另记一条 patch_apply_end。
+func TestParseCodexExec(t *testing.T) {
+	log := `{"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"s1","cwd":"C:\\p"}}
+{"timestamp":"2026-12-01T10:00:01Z","type":"response_item","payload":{"type":"custom_tool_call","name":"exec","call_id":"c1","input":"await tools.exec_command({cmd: \"setx FOO 1\"})"}}
+{"timestamp":"2026-12-01T10:00:02Z","type":"event_msg","payload":{"type":"patch_apply_end","call_id":"c2","success":true,"changes":{"a.txt":{"content":"x"}}}}
+{"timestamp":"2026-12-01T10:00:03Z","type":"event_msg","payload":{"type":"patch_apply_end","call_id":"c3","success":false,"changes":{"b.txt":{}}}}
+{"timestamp":"2026-12-01T10:00:09Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c1","output":[]}}
+`
+	got := parseCodex(strings.NewReader(log), "x")
+	if len(got) != 2 || !strings.Contains(got[0].Text, "setx FOO") || got[0].End.Second() != 9 || got[1].File != `C:\p\a.txt` {
+		t.Fatalf("%+v", got)
+	}
+}

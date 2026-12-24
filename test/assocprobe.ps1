@@ -1,4 +1,5 @@
 # 临时探针：改 .md/.csv 的 HKCU 默认值之后，Windows 接口说的、和双击实际启动的是不是同一个程序。查清后删除。
+# 第二次运行：确认修正后的记录。
 . $PSScriptRoot\common.ps1
 $env:WHODID_DATA = Join-Path $env:TEMP "probe-$PID"
 $w = Join-Path $env:TEMP 'probe'; New-Item -ItemType Directory -Force $w | Out-Null
