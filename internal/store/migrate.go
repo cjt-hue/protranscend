@@ -8,7 +8,7 @@ import (
 // migrations 按顺序记录数据库结构的每一次变化，已经做过几步记在 user_version 里。
 // 要改表结构时在末尾追加一步，不要改前面的。
 var migrations = []string{
-	schema + fileSchema, // 1：最初的结构。早期版本建的库版本号是 0，重新执行一遍没有影响
+	schema, // 1：最初的结构。早期版本建的库版本号是 0，重新执行一遍没有影响
 }
 
 func migrate(db *sql.DB, steps []string) error {

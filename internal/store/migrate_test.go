@@ -20,7 +20,7 @@ func TestMigrate(t *testing.T) {
 		return
 	}
 	// 早期版本建的库：有表和数据，版本号是 0。
-	if _, err := db.Exec(schema + fileSchema + `INSERT INTO meta VALUES('old','1');`); err != nil {
+	if _, err := db.Exec(schema + `INSERT INTO meta VALUES('old','1');`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate(db, migrations); err != nil || version() != len(migrations) {

@@ -17,7 +17,6 @@ type Session struct {
 	Group   string    `json:"group"` // 整组撤销时用的名称
 	ID      string    `json:"id,omitempty"`
 	Point   time.Time `json:"restorePoint,omitzero"` // 会话开始前最近的系统还原点
-	Files   int       `json:"files,omitempty"`       // 受保护的文件夹里改了多少个文件
 	Agent   string    `json:"agent"`
 	Project string    `json:"project,omitempty"`
 	First   time.Time `json:"first"`
@@ -145,9 +144,6 @@ func AIText(d *DB, a AIAnswer, since time.Time, all bool) string {
 		}
 		if !s.Point.IsZero() {
 			p.line("  之前的系统还原点：%s（需要整体退回时，运行 rstrui.exe 选择它）", Clock(s.Point, d.Now))
-		}
-		if s.Files > 0 {
-			p.line("  另外改了 %d 个文件：用 whodid files 查看，用 whodid restore 恢复", s.Files)
 		}
 		show := s.Entries
 		if !all && len(show) > 20 {

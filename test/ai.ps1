@@ -156,36 +156,5 @@ Check '清单里有 AI 安装的软件' $e
 Check '撤销时移除的命令不算在 AI 头上' (-not ($aiAll | Where-Object { $_.change.category -eq 'pathexe' -and $_.change.kind -eq 'removed' }))
 & $Whodid ai --since 1h | Out-Host
 
-# 第 2 级：受保护文件夹里的文件
-$proj = "$w\proj"; New-Item -ItemType Directory -Force "$proj\src" | Out-Null
-Set-Content "$proj\src\main.go" "package main`nfunc main() {}"; Set-Content "$proj\notes.txt" 重要笔记; Set-Content "$proj\mine.txt" 1
-& $Whodid protect $proj | Out-Host
-Check '开始保护文件夹' ($LASTEXITCODE -eq 0)
-Start-Sleep 1
-$rec2 = "$env:USERPROFILE\.claude\projects\C--demo\$([guid]::NewGuid()).jsonl"; $s2 = (Split-Path $rec2 -LeafBase)
-function Rec($uses) { @{ type = 'assistant'; sessionId = $s2; cwd = $proj; timestamp = [DateTime]::UtcNow.ToString('o'); message = @{ content = @($uses) } } | ConvertTo-Json -Depth 9 -Compress | Add-Content $rec2 }
-Rec @{ type = 'tool_use'; id = 'f1'; name = 'Edit'; input = @{ file_path = "$proj\src\main.go" } }
-Set-Content "$proj\src\main.go" 坏了
-Rec @{ type = 'tool_use'; id = 'f2'; name = 'Write'; input = @{ file_path = "$proj\new.go" } }
-Set-Content "$proj\new.go" x
-Rec @{ type = 'tool_use'; id = 'f3'; name = 'Bash'; input = @{ command = 'rm notes.txt' } }
-Remove-Item "$proj\notes.txt"
-Start-Sleep 4; Set-Content "$proj\mine.txt" 我自己改的
-$t = Measure-Command { $f = Json files --since 1h }
-& $Whodid files --since 1h | Out-Host
-Write-Host ("列出文件变化用时 {0:n2} 秒" -f $t.TotalSeconds)
-Check '文件归到这次会话' (@($f.sessions).Count -eq 1 -and @($f.sessions[0].entries | Where-Object level -ne 'unknown').Count -eq 3) ($f | ConvertTo-Json -Depth 9 -Compress)
-Check '自己改的文件不算在 AI 头上' (@($f.other).Count -eq 1 -and $f.other[0].change.path -like '*mine.txt')
-$env:WHODID_TEST_CMD = 'restore'
-$lock = [IO.File]::Open("$proj\src\main.go", 'Open', 'Read', 'Read')
-Revert $s2.Substring(0, 8) 'yes' | Out-Null
-Check '文件被占用时说明是谁' ($RevertOut -match '进程号') $RevertOut
-$lock.Close()
-Check '按会话恢复文件' (Revert $s2.Substring(0, 8) 'yes')
-Check '改坏的文件已恢复' ((Get-Content "$proj\src\main.go" -Raw) -match 'func main')
-Check '删掉的文件已找回' ((Get-Content "$proj\notes.txt" -Raw).Trim() -eq '重要笔记')
-Check '新建的文件已移除' (-not (Test-Path "$proj\new.go"))
-Check '自己改的文件没有动' ((Get-Content "$proj\mine.txt" -Raw).Trim() -eq '我自己改的')
-$env:WHODID_TEST_CMD = $null
 & $Whodid ai --since 1h --all | Select-Object -Last 12 | Out-Host
 Finish

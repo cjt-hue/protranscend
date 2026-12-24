@@ -48,12 +48,6 @@ AI 改了什么
 标记
   whodid mark start 任务名    记下开始；结束时用 mark end，之后 whodid diff 任务名 只看这段时间
 
-保护文件
-  whodid protect D:\项目     备份一个文件夹，之后持续保存历史版本；不写文件夹时列出已保护的
-  whodid files --since 7d    每次 AI 会话改了哪些文件
-  whodid restore a1b2c3d4    恢复一次会话改过的全部文件；写 F12 时只恢复一个
-  whodid unprotect D:\项目   停止保护并删除历史版本
-
 时间线
   whodid log --since 3d      最近三天的变化，按来源分组
   whodid mark "一切正常"      记下一个正常的时刻
@@ -211,7 +205,7 @@ func run(args []string, out, warn io.Writer) error {
 				return err
 			}
 			ans := d.AI(t, strings.Join(a.args, " "))
-			if err := addExtras(s, sys, &ans, t); err != nil {
+			if err := addPoints(s, &ans); err != nil {
 				fmt.Fprintln(a.warn, "注意：", err)
 			}
 			return a.print(ans, func() string { return query.AIText(d, ans, t, a.all) })
@@ -230,8 +224,6 @@ func run(args []string, out, warn io.Writer) error {
 		})
 	case "revert":
 		return a.revert(console())
-	case "protect", "unprotect":
-		return a.protect(name == "unprotect", console())
 	case "checkup":
 		if len(a.args) > 0 {
 			return errors.New("checkup 不需要其他参数，可以加 --since 30d 或 --all")
@@ -240,17 +232,6 @@ func run(args []string, out, warn io.Writer) error {
 			*since = "90d"
 		}
 		return a.checkup(*since)
-	case "files":
-		if !sinceSet(fs) {
-			*since = "7d"
-		}
-		t, err := query.ParseTime(*since, time.Now(), nil)
-		if err != nil {
-			return err
-		}
-		return a.files(t)
-	case "restore":
-		return a.restore(console())
 	case "point":
 		return a.point()
 	case "diff":
@@ -587,11 +568,6 @@ func (a *app) status(s *store.Store, sys engine.System) error {
 		running = "正在运行"
 	}
 	a.say("后台记录：" + running)
-	if folders, err := s.Folders(); err != nil {
-		return err
-	} else if len(folders) > 0 {
-		a.say("受保护的文件夹：" + strings.Join(folders, "、"))
-	}
 	if ps, err := points(s); err != nil {
 		return err
 	} else if len(ps) > 0 {
@@ -635,7 +611,7 @@ func (a *app) purge(yes bool) error {
 		return err
 	}
 	if !yes {
-		fmt.Fprintf(a.out, "将永久删除全部记录、受保护文件夹的历史版本和撤销时留下的备份（%s），不能恢复。输入 yes 继续：", path)
+		fmt.Fprintf(a.out, "将永久删除全部记录、撤销时留下的备份（%s），不能恢复。输入 yes 继续：", path)
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "yes" {
 			a.say("已取消")
@@ -657,7 +633,7 @@ func (a *app) purge(yes bool) error {
 			return err
 		}
 	}
-	for _, d := range []string{"removed", "files"} {
+	for _, d := range []string{"removed"} {
 		if err := os.RemoveAll(filepath.Join(filepath.Dir(path), d)); err != nil {
 			return err
 		}
