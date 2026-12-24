@@ -3,11 +3,13 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
+	"github.com/cjt-hue/protranscend/internal/agent"
 	"github.com/cjt-hue/protranscend/internal/attribute"
 	"github.com/cjt-hue/protranscend/internal/model"
 	"github.com/cjt-hue/protranscend/internal/resolve"
@@ -19,6 +21,7 @@ const (
 	reanalyze  = 30 * time.Minute    // 新证据出现后，回头重新判断这段时间内的变化
 	lookback   = 60 * time.Minute    // 判断时参考这段时间内的安装
 	keepEvents = 30 * 24 * time.Hour // 日志事件保留时间
+	keepVault  = 90 * 24 * time.Hour // 加密的旧值不再使用后保留多久
 	maxEvents  = 200_000             // 单次最多读取的日志条数
 )
 
@@ -26,7 +29,14 @@ const (
 type Source struct {
 	Category   model.Category
 	Privileged bool // 管理员与普通用户看到的内容不同
-	Collect    func(secret []byte, prev, now model.State) (model.Items, error)
+	Collect    func(Input) (model.Items, error)
+}
+
+// Input 是采集一类状态时可用的信息。
+type Input struct {
+	Secret    []byte
+	Prev, Now model.State              // 上一次的状态；本次已采集到的部分
+	Seal      func(hash, value string) // 加密保存不能明文存的原值
 }
 
 // 读取 Sysmon 日志时的两种正常失败。
@@ -42,6 +52,8 @@ type System struct {
 	Signer     func(path string) string
 	WinDir     string
 	ReadSysmon func(after uint64, each func(xml string) bool) error
+	Encrypt    func([]byte) ([]byte, error)          // 只有当前 Windows 用户能解密；为 nil 时不保存原值
+	Commands   func(since time.Time) []agent.Command // AI 工具执行过的命令；为 nil 时不读取
 }
 
 // Engine 负责记录。
@@ -87,6 +99,10 @@ func (e *Engine) snap(reason string) (*Outcome, error) {
 		return nil, err
 	}
 
+	seal, saveVault, err := e.vault(started)
+	if err != nil {
+		return nil, err
+	}
 	now := model.State{}
 	priv := strconv.FormatBool(e.Sys.Elevated())
 	for _, s := range e.Sys.Sources {
@@ -107,7 +123,7 @@ func (e *Engine) snap(reason string) (*Outcome, error) {
 			}
 		}
 		t := time.Now()
-		items, err := s.Collect(secret, prev, now)
+		items, err := s.Collect(Input{Secret: secret, Prev: prev, Now: now, Seal: seal})
 		o.Took[s.Category] = time.Since(t)
 		if err != nil {
 			o.Warnings = append(o.Warnings, fmt.Sprintf("没有读到%s：%v", s.Category.Label(), err))
@@ -119,7 +135,16 @@ func (e *Engine) snap(reason string) (*Outcome, error) {
 		return nil, fmt.Errorf("没有读到任何状态：%v", o.Warnings)
 	}
 
-	o.Changes, err = e.Store.Commit(store.Collected{Started: started, Done: e.Now(), Reason: reason, State: now}, e.enrich)
+	if err := saveVault(); err != nil {
+		return nil, err
+	}
+
+	reverting, err := e.reverting(started)
+	if err != nil {
+		return nil, err
+	}
+	enrich := func(before, after model.State, changes []*model.Change) { e.enrich(before, after, changes, reverting) }
+	o.Changes, err = e.Store.Commit(store.Collected{Started: started, Done: e.Now(), Reason: reason, State: now}, enrich)
 	if err != nil {
 		return nil, err
 	}
@@ -134,16 +159,87 @@ func (e *Engine) snap(reason string) (*Outcome, error) {
 	return o, nil
 }
 
+// Reverting 记下正在撤销哪条变化。后台记录可能抢先发现写回的值，所以要存进数据库，而不是只放在内存里。
+type Reverting struct {
+	ID       int64          `json:"id"`
+	Category model.Category `json:"category"`
+	Key      string         `json:"key"`
+	At       time.Time      `json:"at"`
+}
+
+// SetReverting 在写回旧值之前调用。
+func (e *Engine) SetReverting(c *model.Change) error {
+	b, err := json.Marshal(Reverting{c.ID, c.Category, c.Key, e.Now()})
+	if err != nil {
+		return err
+	}
+	return e.Store.SetMeta("reverting", string(b))
+}
+
+func (e *Engine) reverting(now time.Time) (Reverting, error) {
+	var r Reverting
+	v, err := e.Store.Meta("reverting")
+	if err != nil || v == "" {
+		return r, err
+	}
+	if err := json.Unmarshal([]byte(v), &r); err != nil {
+		return r, err
+	}
+	if now.Sub(r.At) > time.Minute {
+		return Reverting{}, nil
+	}
+	return r, nil
+}
+
+// vault 返回供采集时使用的加密函数，以及采集后统一保存的函数。
+func (e *Engine) vault(now time.Time) (seal func(hash, value string), save func() error, err error) {
+	if e.Sys.Encrypt == nil {
+		return func(string, string) {}, func() error { return nil }, nil
+	}
+	known, err := e.Store.Vaulted()
+	if err != nil {
+		return nil, nil, err
+	}
+	fresh := map[string][]byte{}
+	var using []string
+	seal = func(hash, value string) {
+		if known[hash] {
+			using = append(using, hash)
+		} else if b, err := e.Sys.Encrypt([]byte(value)); err == nil { // 加密失败时只是以后不能恢复
+			fresh[hash] = b
+		}
+	}
+	save = func() error {
+		// 没有新值时每天更新一次时间就够了，避免每次记录都写数据库。
+		day := now.Format("2006-01-02")
+		last, err := e.Store.Meta("vault:day")
+		if err != nil || len(fresh) == 0 && last == day {
+			return err
+		}
+		if err := e.Store.SaveVault(fresh, using, now, now.Add(-keepVault)); err != nil {
+			return err
+		}
+		return e.Store.SetMeta("vault:day", day)
+	}
+	return seal, save, nil
+}
+
 // enrich 给新变化补上附带标记和程序签名。
-func (e *Engine) enrich(before, after model.State, changes []*model.Change) {
+func (e *Engine) enrich(before, after model.State, changes []*model.Change, rv Reverting) {
 	resolve.MarkDerived(before, after, changes)
 	cache := map[string]string{}
 	for _, c := range changes {
+		if rv.ID != 0 && rv.Category == c.Category && rv.Key == c.Key {
+			if c.Extra == nil {
+				c.Extra = map[string]string{}
+			}
+			c.Extra["revert"] = strconv.FormatInt(rv.ID, 10)
+		}
 		if c.New == nil || c.Derived() {
 			continue
 		}
 		switch c.Category {
-		case model.Service, model.Driver, model.Autostart, model.Task, model.Assoc, model.PathExe:
+		case model.Service, model.Driver, model.Autostart, model.Task, model.Assoc, model.PathExe, model.Security:
 		default:
 			continue
 		}
@@ -240,7 +336,11 @@ func (e *Engine) Attribute() error {
 	if err != nil {
 		return err
 	}
-	res := attribute.Analyze(attribute.Input{Changes: cs, Software: st[model.Software], Downloads: st[model.Download],
+	var cmds []agent.Command
+	if e.Sys.Commands != nil {
+		cmds = e.Sys.Commands(first.Add(-time.Minute))
+	}
+	res := attribute.Analyze(attribute.Input{Commands: cmds, Changes: cs, Software: st[model.Software], Downloads: st[model.Download],
 		Processes: procs, Writes: writes, WinDir: e.Sys.WinDir})
 	var list []store.Attribution
 	for _, c := range cs {

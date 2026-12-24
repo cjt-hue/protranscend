@@ -55,7 +55,7 @@ func newFake(t *testing.T) *fake {
 	}
 	for _, c := range model.AllCategories {
 		f.st[c] = model.Items{}
-		sys.Sources = append(sys.Sources, engine.Source{Category: c, Privileged: c == model.Task, Collect: func([]byte, model.State, model.State) (model.Items, error) {
+		sys.Sources = append(sys.Sources, engine.Source{Category: c, Privileged: c == model.Task, Collect: func(engine.Input) (model.Items, error) {
 			if f.fail[c] {
 				return nil, errors.New("读不到")
 			}

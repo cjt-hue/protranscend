@@ -23,14 +23,19 @@ const (
 	Task      Category = "task"      // 计划任务
 	Assoc     Category = "assoc"     // 文件默认打开方式
 	Download  Category = "download"  // 下载目录里的安装包
+	Setting   Category = "setting"   // 系统代理、DNS、hosts、脚本执行策略
+	Security  Category = "security"  // 防火墙规则、杀毒排除项、UAC
+	Package   Category = "package"   // npm、pip 等全局包和编辑器扩展
+	Config    Category = "config"    // 常用工具的配置文件
 )
 
 // AllCategories 决定展示顺序。
-var AllCategories = []Category{Software, Env, Autostart, Service, Driver, Task, Assoc, PathExe, Download}
+var AllCategories = []Category{Software, Package, Env, Setting, Config, Autostart, Service, Driver, Task, Security, Assoc, PathExe, Download}
 
 var labels = map[Category]string{
 	Software: "软件", Env: "环境变量", PathExe: "命令文件", Autostart: "开机自启", Service: "后台服务",
 	Driver: "驱动", Task: "计划任务", Assoc: "默认打开方式", Download: "下载",
+	Setting: "系统设置", Security: "安全设置", Package: "全局包", Config: "配置文件",
 }
 
 // Label 返回类别的中文名。

@@ -53,6 +53,56 @@ var (
 // setx NAME VALUE：值就是环境变量的内容，按同样的白名单处理。
 var reSetx = regexp.MustCompile(`(?i)(\bsetx(?:\.exe)?"?\s+(?:/m\s+)?"?([^\s"/]+)"?\s+)("[^"]*"|[^\s"/]+)`)
 
+var (
+	// [Environment]::SetEnvironmentVariable('NAME', 'VALUE', 'User')
+	reSetEnv = regexp.MustCompile(`(?i)(SetEnvironmentVariable\(\s*["']?([^"',\s]+)["']?\s*,\s*)("[^"]*"|'[^']*'|[^,)]+)`)
+	// $env:NAME = "VALUE"、export NAME=VALUE
+	reEnvAssign = regexp.MustCompile(`(?i)((?:\$env:|\bexport\s+)(\w+)\s*=\s*)("[^"]*"|'[^']*'|[^\s;&|]+)`)
+	// Set-ItemProperty HKCU:\Environment -Name NAME -Value VALUE
+	reRegEnv    = regexp.MustCompile(`(?i)ItemProperty\b.*\bEnvironment\b|\breg(?:\.exe)?"?\s+add\b.*\bEnvironment\b`)
+	reRegName   = regexp.MustCompile(`(?i)(?:-Name|/v)\s+["']?(\w+)`)
+	reRegValue  = regexp.MustCompile(`(?i)((?:-Value|/d)\s+)("[^"]*"|'[^']*'|[^\s;&|]+)`)
+	reJSONValue = regexp.MustCompile(`(?i)("[^"]*` + secretWord + `[^"]*"\s*:\s*)("(?:[^"\\]|\\.)*"|[^\s,}]+)`)
+	reXMLValue  = regexp.MustCompile(`(?i)(<([\w.:-]*` + secretWord + `[\w.:-]*)>)[^<]*(</)`)
+)
+
+// maskUnlessPlain 把匹配到的变量值换成 ***，白名单里的变量除外。
+func maskUnlessPlain(re *regexp.Regexp, s string) string {
+	return re.ReplaceAllStringFunc(s, func(m string) string {
+		g := re.FindStringSubmatch(m)
+		if PlainEnv(g[2]) {
+			return m
+		}
+		return g[1] + "***"
+	})
+}
+
+// Script 用于 AI 执行的整段命令：除了命令行的规则，还处理各种设置环境变量的写法。
+func Script(s string) string {
+	s = maskUnlessPlain(reSetEnv, s)
+	s = maskUnlessPlain(reEnvAssign, s)
+	if reRegEnv.MatchString(s) {
+		if m := reRegName.FindStringSubmatch(s); m == nil || !PlainEnv(m[1]) {
+			s = reRegValue.ReplaceAllString(s, `${1}***`)
+		}
+	}
+	s = reXMLValue.ReplaceAllString(reJSONValue.ReplaceAllString(s, `${1}"***"`), `${1}***${3}`)
+	return Command(s)
+}
+
+// Text 去掉配置文件里疑似密钥的值。
+func Text(s string) string {
+	s = reJSONValue.ReplaceAllString(s, `${1}"***"`)
+	s = reXMLValue.ReplaceAllString(s, `${1}***${3}`)
+	s = reUserInfo.ReplaceAllString(s, `${1}***@`)
+	s = reBearer.ReplaceAllString(s, `${1}***`)
+	s = reLine.ReplaceAllString(s, `${1}***`)
+	return reKnown.ReplaceAllString(s, `***`)
+}
+
+// 配置文件里一整行的 name = value；值可能含空格，所以删到行尾。
+var reLine = regexp.MustCompile(`(?im)^([^\n]*?` + secretWord + `[^\n=:]*[=:][ \t]*)[^\s"{\[][^\r\n]*`)
+
 // Command 去掉命令行里疑似密钥的部分。规则宁可多删。
 func Command(s string) string {
 	if m := reSetx.FindStringSubmatchIndex(s); m != nil && !PlainEnv(s[m[4]:m[5]]) {

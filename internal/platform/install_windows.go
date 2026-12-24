@@ -220,12 +220,16 @@ func editUserPath(dir string, add bool) error {
 	if err != nil {
 		return err
 	}
-	// 通知资源管理器，之后新开的终端才会用上新的 PATH。
+	broadcastEnvironment()
+	return nil
+}
+
+// broadcastEnvironment 通知资源管理器，之后新开的终端才会用上新的环境变量。
+func broadcastEnvironment() {
 	const wmSettingChange, abortIfHung = 0x1A, 0x2
 	name, _ := windows.UTF16PtrFromString("Environment")
 	windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(
 		0xffff, wmSettingChange, 0, uintptr(unsafe.Pointer(name)), abortIfHung, 2000, 0)
-	return nil
 }
 
 func taskExists() bool { return run("schtasks", "/query", "/tn", taskName) == nil }

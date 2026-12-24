@@ -119,7 +119,90 @@ func Describe(c *model.Change) string {
 		}
 		return s
 	}
+	return describeDev(c, name, verb)
+}
+
+// describeDev 说明系统设置、安全设置、全局包和配置文件的变化。
+func describeDev(c *model.Change, name, verb string) string {
+	it := c.Current()
+	kind, _, _ := strings.Cut(c.Key, `\`)
+	switch c.Category {
+	case model.Setting:
+		switch kind {
+		case "proxy":
+			return name + " " + arrow(proxyText(c.Old), proxyText(c.New))
+		case "hosts":
+			if c.Kind == model.Modified {
+				return "hosts 里 " + name + " 的地址 " + arrow(c.Old.Get("value"), c.New.Get("value"))
+			}
+			return "hosts " + verb + " " + name + "，指向 " + it.Get("value")
+		}
+		return name + " " + arrow(c.Old.Get("value"), c.New.Get("value"))
+	case model.Security:
+		switch kind {
+		case "firewall":
+			s := verb + "防火墙规则 " + name
+			s += "（" + map[string]string{"Allow": "允许", "Block": "阻止"}[it.Get("action")] + map[string]string{"In": "入站", "Out": "出站"}[it.Get("dir")]
+			if v := it.Get("ports"); v != "" {
+				s += "，端口 " + v
+			}
+			if v := it.Get("program"); v != "" {
+				s += "，" + v
+			}
+			return s + "）"
+		case "defender":
+			return verb + "杀毒软件排除项 " + name
+		}
+		return name + " " + arrow(c.Old.Get("value"), c.New.Get("value"))
+	case model.Package:
+		label := managers[it.Get("manager")]
+		switch c.Kind {
+		case model.Added:
+			return strings.TrimSpace("安装 " + label + " " + name + " " + it.Get("version"))
+		case model.Removed:
+			return strings.TrimSpace("移除 " + label + " " + name + " " + it.Get("version"))
+		}
+		return label + " " + name + " 版本 " + arrow(c.Old.Get("version"), c.New.Get("version"))
+	case model.Config:
+		s := verb + name + "（" + it.Get("path") + "）"
+		if c.Kind == model.Modified {
+			var parts []string
+			for _, l := range DiffLines(c.Old.Get("text"), c.New.Get("text")) {
+				if len(parts) == 4 {
+					parts = append(parts, "…")
+					break
+				}
+				if r := []rune(strings.Join(strings.Fields(l), " ")); len(r) > 80 {
+					l = string(r[:80]) + "…"
+				} else {
+					l = string(r)
+				}
+				parts = append(parts, l)
+			}
+			if len(parts) > 0 {
+				s += "：" + strings.Join(parts, "；")
+			}
+		}
+		return s
+	}
 	return verb + c.Key
+}
+
+var managers = map[string]string{"npm": "npm 全局包", "pip": "Python 包", "cargo": "cargo 工具", "dotnet": ".NET 工具", "uv": "uv 工具", "pipx": "pipx 工具",
+	"scoop": "Scoop 软件", "choco": "Chocolatey 软件", "vscode": "VS Code 扩展", "cursor": "Cursor 扩展"}
+
+func proxyText(i *model.Item) string {
+	var parts []string
+	if i.Get("server") != "" && (i.Get("state") == "" || i.Get("state") == "开启") {
+		parts = append(parts, i.Get("server"))
+	}
+	if i.Get("pac") != "" {
+		parts = append(parts, "自动配置脚本 "+i.Get("pac"))
+	}
+	if len(parts) == 0 {
+		return "不使用代理"
+	}
+	return strings.Join(parts, "，")
 }
 
 func app(i *model.Item) string {
@@ -153,7 +236,11 @@ func describeEnv(c *model.Change, name, verb string) string {
 			parts = append(parts, "新增 "+strings.Join(added, "、")+where)
 		}
 		if len(removed) > 0 {
-			parts = append(parts, "移除 "+strings.Join(removed, "、"))
+			if n := len(resolve.SplitPath(pathOf(c.Old))); len(removed) > 5 {
+				parts = append(parts, fmt.Sprintf("原有 %d 个目录中少了 %d 个：%s 等", n, len(removed), strings.Join(removed[:3], "、")))
+			} else {
+				parts = append(parts, "移除 "+strings.Join(removed, "、"))
+			}
 		}
 		if reordered {
 			parts = append(parts, "目录顺序改变")
@@ -161,7 +248,12 @@ func describeEnv(c *model.Change, name, verb string) string {
 		if len(parts) == 0 {
 			parts = append(parts, "写法有改动，实际目录不变")
 		}
-		return scope + " PATH " + strings.Join(parts, "；")
+		s := scope + " PATH " + strings.Join(parts, "；")
+		// setx 会把超过 1024 个字符的内容直接截断。
+		if n := len([]rune(c.New.Get("value"))); n >= 1023 && n <= 1024 && len(c.Old.Get("value")) > n/2 {
+			s += "；长度正好在 1024 个字符处断开，很可能是被 setx 截断了"
+		}
+		return s
 	}
 	if c.Current().Get("hash") != "" {
 		if c.Kind == model.Modified {

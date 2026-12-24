@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS writes(
 	record INTEGER NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL,
 	PRIMARY KEY(record, at)) WITHOUT ROWID; -- 日志清空后编号会重来，所以要加上时间
 CREATE INDEX IF NOT EXISTS writes_at ON writes(at);
+CREATE TABLE IF NOT EXISTS vault(hash TEXT PRIMARY KEY, body BLOB NOT NULL, seen INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS marks(id INTEGER PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL);
 `
 
@@ -577,4 +578,55 @@ func (s *Store) ResetPrivileged() error {
 		}
 	}
 	return nil
+}
+
+// Vaulted 返回已经加密保存过的原值的指纹。
+func (s *Store) Vaulted() (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT hash FROM vault`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, err
+		}
+		out[h] = true
+	}
+	return out, rows.Err()
+}
+
+// SaveVault 保存加密后的原值，并更新仍在使用的那些的时间；超过期限没有再出现的会被删除。
+func (s *Store) SaveVault(fresh map[string][]byte, using []string, now, expired time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for h, b := range fresh {
+		if _, err := tx.Exec(`INSERT INTO vault(hash,body,seen) VALUES(?,?,?) ON CONFLICT(hash) DO UPDATE SET body=excluded.body, seen=excluded.seen`, h, b, now.UnixMilli()); err != nil {
+			return err
+		}
+	}
+	for _, h := range using {
+		if _, err := tx.Exec(`UPDATE vault SET seen=? WHERE hash=?`, now.UnixMilli(), h); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM vault WHERE seen<?`, expired.UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Vault 取出加密后的原值，没有时返回 nil。
+func (s *Store) Vault(hash string) ([]byte, error) {
+	var b []byte
+	err := s.db.QueryRow(`SELECT body FROM vault WHERE hash=?`, hash).Scan(&b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return b, err
 }

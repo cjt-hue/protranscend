@@ -152,7 +152,7 @@ func parseTask(text string) (command, author string) {
 	return strings.Join(parts, " ; "), t.Author
 }
 
-func autostart(*Context) (model.Items, error) {
+func autostart(c *Context) (model.Items, error) {
 	out := model.Items{}
 	for _, r := range runRoots {
 		for _, sub := range []string{"Run", "RunOnce"} {
@@ -177,7 +177,7 @@ func autostart(*Context) (model.Items, error) {
 				if err != nil {
 					continue
 				}
-				a := map[string]string{"name": n, "command": imagePath(cmd), "regkey": r.name + `\` + sub}
+				a := map[string]string{"name": n, "command": imagePath(cmd), "regkey": r.name + `\` + sub, "raw": c.secretHash(cmd)}
 				if sub == "Run" && !startupApproved(r.hive, approved, n) {
 					a["disabled"] = "1"
 				}

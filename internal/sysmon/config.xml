@@ -14,6 +14,14 @@
         <TargetFilename condition="end with">.com</TargetFilename>
         <TargetFilename condition="end with">.bat</TargetFilename>
         <TargetFilename condition="end with">.cmd</TargetFilename>
+        <TargetFilename condition="end with">\drivers\etc\hosts</TargetFilename>
+        <TargetFilename condition="end with">\.npmrc</TargetFilename>
+        <TargetFilename condition="end with">\.gitconfig</TargetFilename>
+        <TargetFilename condition="end with">\.condarc</TargetFilename>
+        <TargetFilename condition="end with">\.wslconfig</TargetFilename>
+        <TargetFilename condition="end with">\pip.ini</TargetFilename>
+        <TargetFilename condition="end with">profile.ps1</TargetFilename>
+        <TargetFilename condition="end with">\User\settings.json</TargetFilename>
         <TargetFilename condition="contains">\Start Menu\Programs\Startup\</TargetFilename>
       </FileCreate>
     </RuleGroup>
@@ -30,6 +38,13 @@
         <TargetObject condition="end with">\ImagePath</TargetObject>
         <TargetObject condition="end with">\ServiceDll</TargetObject>
         <TargetObject condition="contains">\Schedule\TaskCache\Tree\</TargetObject>
+        <TargetObject condition="contains">\Internet Settings\Proxy</TargetObject>
+        <TargetObject condition="end with">\Internet Settings\AutoConfigURL</TargetObject>
+        <TargetObject condition="end with">\WinHttpSettings</TargetObject>
+        <TargetObject condition="contains all">\Tcpip\Parameters\Interfaces\;\NameServer</TargetObject>
+        <TargetObject condition="end with">\ExecutionPolicy</TargetObject>
+        <TargetObject condition="contains">\FirewallPolicy\FirewallRules\</TargetObject>
+        <TargetObject condition="end with">\Policies\System\EnableLUA</TargetObject>
         <TargetObject condition="contains">\Explorer\FileExts\</TargetObject>
       </RegistryEvent>
     </RuleGroup>

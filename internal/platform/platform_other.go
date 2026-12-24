@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/cjt-hue/protranscend/internal/engine"
+	"github.com/cjt-hue/protranscend/internal/model"
 )
 
 var errWindows = errors.New("whodid 只能在 Windows 上运行")
@@ -28,4 +29,13 @@ func SysmonOn(func(string)) (bool, error)                { return false, errWind
 func SysmonOff(func(string)) error                       { return errWindows }
 func SysmonState() string                                { return "" }
 
-func HomeDirs() []string { return nil }
+func HomeDirs() []string                                                { return nil }
+func Unseal([]byte) ([]byte, error)                                     { return nil, errWindows }
+func Interactive() error                                                { return errWindows }
+func Restore(*model.Change, func(string) (string, error), string) error { return errWindows }
+
+type Uninstaller struct{ Text string }
+
+func FindUninstaller(string) (*Uninstaller, error) { return nil, errWindows }
+func (*Uninstaller) Start(bool) error              { return errWindows }
+func Remove(*model.Change, string) error           { return errWindows }

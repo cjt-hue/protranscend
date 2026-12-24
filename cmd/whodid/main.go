@@ -33,6 +33,14 @@ const usage = `whodid：电脑突然不对劲时，查出是哪次改动造成�
   whodid proc xx.exe         这个程序属于哪个软件，靠什么自动启动（也可以写进程号）
   whodid port 8080           谁占用了这个端口
 
+AI 改了什么
+  whodid ai --since 7d       每次 AI 会话改了什么、改之前是什么、执行了哪条命令
+  whodid show 42             查看一条变化的全部细节
+
+撤销（会先说明后果，由你确认）
+  whodid revert 42 43        按编号撤销
+  whodid revert Anaconda     列出某个软件或 AI 工具造成的变化，挑选后撤销
+
 时间线
   whodid log --since 3d      最近三天的变化，按来源分组
   whodid mark "一切正常"      记下一个正常的时刻
@@ -169,6 +177,43 @@ func run(args []string, out, warn io.Writer) error {
 			g := d.Log(o)
 			return a.print(g, func() string { return query.LogText(d, g, o) })
 		})
+	case "ai":
+		return a.withStore(func(s *store.Store, sys engine.System) error {
+			if _, err := a.snap(s, sys, "倒查"); err != nil {
+				return err
+			}
+			d, err := a.load(s)
+			if err != nil {
+				return err
+			}
+			marks, err := s.Marks()
+			if err != nil {
+				return err
+			}
+			if !sinceSet(fs) {
+				*since = "7d"
+			}
+			t, err := query.ParseTime(*since, d.Now, marks)
+			if err != nil {
+				return err
+			}
+			ans := d.AI(t, strings.Join(a.args, " "))
+			return a.print(ans, func() string { return query.AIText(d, ans, t, a.all) })
+		})
+	case "show":
+		return a.withDB("变化的编号，例如 whodid show 42", func(d *query.DB, _ engine.System) error {
+			id, err := strconv.ParseInt(strings.TrimPrefix(a.args[0], "#"), 10, 64)
+			if err != nil {
+				return fmt.Errorf("%q 不是编号", a.args[0])
+			}
+			e, err := d.Find(id)
+			if err != nil {
+				return err
+			}
+			return a.print(e, func() string { return query.ShowText(d, e) })
+		})
+	case "revert":
+		return a.revert(console())
 	case "diff":
 		return a.withStore(func(s *store.Store, _ engine.System) error { return a.diff(s) })
 	case "mark":
@@ -240,6 +285,12 @@ func run(args []string, out, warn io.Writer) error {
 		return nil
 	}
 	return fmt.Errorf("没有 %s 这个命令，运行 whodid help 查看用法", name)
+}
+
+func sinceSet(fs *flag.FlagSet) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "since" })
+	return set
 }
 
 func (a *app) say(s string) { fmt.Fprintln(a.out, s) }
@@ -493,7 +544,7 @@ func (a *app) purge(yes bool) error {
 		return err
 	}
 	if !yes {
-		fmt.Fprintf(a.out, "将永久删除全部记录（%s），不能恢复。输入 yes 继续：", path)
+		fmt.Fprintf(a.out, "将永久删除全部记录和撤销时留下的备份（%s），不能恢复。输入 yes 继续：", path)
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "yes" {
 			a.say("已取消")
@@ -510,6 +561,9 @@ func (a *app) purge(yes bool) error {
 		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+	}
+	if err := os.RemoveAll(filepath.Join(filepath.Dir(path), "removed")); err != nil {
+		return err
 	}
 	a.say("已清空")
 	return nil

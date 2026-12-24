@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cjt-hue/protranscend/internal/agent"
 	"github.com/cjt-hue/protranscend/internal/model"
 	"github.com/cjt-hue/protranscend/internal/resolve"
 	"github.com/cjt-hue/protranscend/internal/store"
@@ -64,6 +65,7 @@ type Result struct {
 	Maybe    []string   `json:"maybe,omitempty"` // 不确定时，最可能的几个候选
 	Exact    time.Time  `json:"exact,omitzero"`  // 日志里的精确写入时间
 	Origin   string     `json:"origin,omitempty"`
+	Agent    *Agent     `json:"agent,omitempty"` // 与哪个 AI 工具有关
 }
 
 // Input 是判断所需的全部数据。
@@ -73,7 +75,8 @@ type Input struct {
 	Downloads model.Items     // 下载目录里的安装包
 	Processes []store.Process
 	Writes    []store.Write
-	WinDir    string // 例如 C:\Windows
+	Commands  []agent.Command // AI 工具在这段时间执行过的命令
+	WinDir    string          // 例如 C:\Windows
 }
 
 // candidate 是一个可能的来源：一次安装/升级/卸载，或一个早已安装的软件。
@@ -94,6 +97,7 @@ type candidate struct {
 type analyzer struct {
 	in    Input
 	procs map[string]*store.Process
+	roots map[string]string // 分组 → 安装程序的根进程
 }
 
 // Analyze 判断每条变化的来源，结果以变化 ID 为索引。
@@ -103,13 +107,23 @@ func Analyze(in Input) map[int64]*Result {
 		a.procs[in.Processes[i].GUID] = &in.Processes[i]
 	}
 	cands := a.candidates()
+	a.roots = map[string]string{}
+	for _, cd := range cands {
+		if cd.root != "" {
+			a.roots[cd.group] = cd.root
+		}
+	}
 	out := make(map[int64]*Result, len(in.Changes))
 	for _, c := range in.Changes {
-		if c.Category == model.Software {
+		switch {
+		case c.Extra["revert"] != "":
+			out[c.ID] = revertResult(c.Extra["revert"])
+		case c.Category == model.Software:
 			out[c.ID] = a.software(c, cands)
-		} else {
+		default:
 			out[c.ID] = a.analyze(c, cands)
 		}
+		out[c.ID].Agent = a.linkAgent(c, out[c.ID])
 	}
 	return out
 }
@@ -355,7 +369,32 @@ func locate(c *model.Change) (match func(string) bool, file bool) {
 		return func(t string) bool { return strings.HasSuffix(t, `\`+runKey+`\`+val) }, false
 	case model.Assoc:
 		return func(t string) bool { return strings.Contains(t, `\fileexts\`+name+`\userchoice`) }, false
-	case model.PathExe, model.Download:
+	case model.Setting:
+		kind, rest, _ := strings.Cut(name, `\`)
+		switch {
+		case kind == "hosts":
+			return func(t string) bool { return strings.HasSuffix(t, `\drivers\etc\hosts`) }, true
+		case kind == "proxy" && rest == "user":
+			return func(t string) bool {
+				return strings.Contains(t, `\internet settings\proxy`) || strings.HasSuffix(t, `\internet settings\autoconfigurl`)
+			}, false
+		case kind == "proxy":
+			return func(t string) bool { return strings.HasSuffix(t, `\winhttpsettings`) }, false
+		case kind == "dns":
+			return func(t string) bool { return strings.HasSuffix(t, `\interfaces\`+rest+`\nameserver`) }, false
+		case kind == "execpolicy":
+			return func(t string) bool {
+				return strings.HasSuffix(t, `\executionpolicy`) && (rest == "user") == strings.HasPrefix(t, `hku\`)
+			}, false
+		}
+	case model.Security:
+		if id, ok := strings.CutPrefix(name, `firewall\`); ok {
+			return func(t string) bool { return strings.HasSuffix(t, `\firewallrules\`+id) }, false
+		}
+		if name == "uac" {
+			return func(t string) bool { return strings.HasSuffix(t, `\policies\system\enablelua`) }, false
+		}
+	case model.PathExe, model.Download, model.Config:
 		p := strings.ToLower(c.Current().Get("path"))
 		return func(t string) bool { return t == p }, true
 	}
@@ -431,6 +470,8 @@ func Targets(c *model.Change) []string {
 		return Paths(it.Get("exe"))
 	case model.PathExe:
 		return []string{it.Get("path")}
+	case model.Security:
+		return Paths(it.Get("program"))
 	}
 	return nil
 }
@@ -533,6 +574,14 @@ func (a *analyzer) analyze(c *model.Change, cands []*candidate) *Result {
 	}
 	if r := a.windows(res, targets, signer); r != nil {
 		return r
+	}
+	// 全局包、配置文件等没有写入日志，看这段时间有没有运行过提到它的命令。
+	if w == nil {
+		if p := a.mentionedBy(c); p != nil {
+			res.Source, res.Group, res.Level, res.Score = model.WinBase(p.Image), "proc:"+p.GUID, Medium, scoreCommand
+			res.Evidence = []Evidence{{Kind: "command", Score: scoreCommand, Text: "这段时间里运行过提到它的命令 " + short(p.Command)}}
+			return res
+		}
 	}
 	for _, s := range ranked {
 		if len(res.Maybe) < 3 {

@@ -42,3 +42,40 @@ func TestFingerprint(t *testing.T) {
 		t.Error("指纹应随密钥和内容变化")
 	}
 }
+
+func TestScript(t *testing.T) {
+	const s = "S3CRETvalue99"
+	for _, in := range []string{
+		`[Environment]::SetEnvironmentVariable('FOO', '` + s + `', 'User')`, `$env:FOO = "` + s + `"; npm i`, `export FOO=` + s + ` && x`,
+		`Set-ItemProperty -Path HKCU:\Environment -Name FOO -Value ` + s, `reg add HKCU\Environment /v FOO /t REG_SZ /d "` + s + `" /f`,
+		`echo '{"apiKey": "` + s + `"}' > a.json`,
+	} {
+		if out := Script(in); strings.Contains(out, s) {
+			t.Errorf("没有脱敏: %q -> %q", in, out)
+		}
+	}
+	for _, in := range []string{
+		`[Environment]::SetEnvironmentVariable('Path', 'C:\a;C:\b', 'User')`, `$env:PATH = "C:\a"`, `npm install -g typescript`,
+		`reg add HKCU\Environment /v PATH /d "C:\x" /f`,
+	} {
+		if out := Script(in); out != in {
+			t.Errorf("误删: %q -> %q", in, out)
+		}
+	}
+}
+
+func TestText(t *testing.T) {
+	const s = "S3CRETvalue99"
+	for _, in := range []string{
+		"//registry.npmjs.org/:_authToken=" + s, "password = my " + s + "\nx=1", `{"auths":{"a":{"auth":"` + s + `"}}}`,
+		"<password>" + s + "</password>", "proxy=http://me:" + s + "@host:1", "OPENAI_API_KEY: " + s,
+	} {
+		if out := Text(in); strings.Contains(out, s) {
+			t.Errorf("没有脱敏: %q -> %q", in, out)
+		}
+	}
+	const keep = "[user]\n\tname = Ann\n[http]\n\tproxy = http://127.0.0.1:7890\n"
+	if Text(keep) != keep {
+		t.Errorf("误删: %q", Text(keep))
+	}
+}

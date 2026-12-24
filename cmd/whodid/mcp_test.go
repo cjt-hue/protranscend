@@ -48,7 +48,7 @@ func TestMCPTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 8 {
+	if len(res.Tools) != 10 {
 		t.Errorf("工具数量 %d", len(res.Tools))
 	}
 	for _, tool := range res.Tools {
@@ -57,7 +57,7 @@ func TestMCPTools(t *testing.T) {
 		}
 	}
 	// 只读：没有任何工具能清空、安装或标记。
-	for _, name := range []string{"purge", "install", "uninstall", "mark"} {
+	for _, name := range []string{"purge", "install", "uninstall", "mark", "revert"} {
 		if r, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name}); err == nil && !r.IsError {
 			t.Errorf("不应能调用 %s", name)
 		}

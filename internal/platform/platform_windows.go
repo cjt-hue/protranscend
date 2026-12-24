@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/cjt-hue/protranscend/internal/agent"
 	"github.com/cjt-hue/protranscend/internal/collect"
 	"github.com/cjt-hue/protranscend/internal/engine"
 	"github.com/cjt-hue/protranscend/internal/model"
@@ -20,11 +21,14 @@ import (
 
 // System 返回真实系统的能力。
 func System() (engine.System, error) {
-	sys := engine.System{Elevated: winapi.Elevated, Signer: winapi.Signer, WinDir: collect.WinDir(), ReadSysmon: readSysmon}
+	sys := engine.System{Elevated: winapi.Elevated, Signer: winapi.Signer, WinDir: collect.WinDir(), ReadSysmon: readSysmon, Encrypt: winapi.Protect}
+	if home, err := os.UserHomeDir(); err == nil {
+		sys.Commands = func(since time.Time) []agent.Command { return agent.Commands(home, since) }
+	}
 	for _, c := range collect.All() {
 		sys.Sources = append(sys.Sources, engine.Source{Category: c.Category, Privileged: c.Privileged,
-			Collect: func(secret []byte, prev, now model.State) (model.Items, error) {
-				return c.Collect(&collect.Context{Secret: secret, Prev: prev, Now: now})
+			Collect: func(in engine.Input) (model.Items, error) {
+				return c.Collect(&collect.Context{Secret: in.Secret, Prev: in.Prev, Now: in.Now, Seal: in.Seal})
 			}})
 	}
 	return sys, nil
@@ -106,6 +110,9 @@ func Notify(ctx context.Context) (<-chan string, error) {
 		{Hive: registry.CURRENT_USER, Path: cv + `Uninstall`, Subtree: true},
 		// 服务键下的值变动非常频繁，只关心服务的增减；其余改动由定期核对发现。
 		{Hive: registry.LOCAL_MACHINE, Path: `SYSTEM\CurrentControlSet\Services`, NamesOnly: true},
+		{Hive: registry.CURRENT_USER, Path: cv + `Internet Settings`},
+		{Hive: registry.LOCAL_MACHINE, Path: cv + `Internet Settings\Connections`},
+		{Hive: registry.LOCAL_MACHINE, Path: `SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules`},
 	}
 	for _, r := range []string{"Run", "RunOnce"} {
 		keys = append(keys, winapi.WatchKey{Hive: registry.CURRENT_USER, Path: cv + r}, winapi.WatchKey{Hive: registry.LOCAL_MACHINE, Path: cv + r},
@@ -129,13 +136,45 @@ func Notify(ctx context.Context) (<-chan string, error) {
 			}
 		}
 	}()
-	go winapi.WatchRegistry(ctx, keys, reopen, func(p string) {
+	changed := func(p string) {
 		select {
 		case out <- p: // 已有未处理的通知时不必排队
 		default:
 		}
-	})
+	}
+	go winapi.WatchRegistry(ctx, keys, reopen, changed)
+	go watchFiles(ctx, changed)
 	return out, nil
+}
+
+// watchFiles 每隔几秒看一眼配置文件和全局包目录的修改时间。只有几十个位置，
+// 比监听整个用户目录省事：用户目录里有大量无关文件在不停变化。
+func watchFiles(ctx context.Context, changed func(string)) {
+	stamp := func(p string) time.Time {
+		if fi, err := os.Stat(p); err == nil {
+			return fi.ModTime()
+		}
+		return time.Time{}
+	}
+	last := map[string]time.Time{}
+	var files []string
+	for round := 0; ; round++ {
+		if round%120 == 0 { // 每十分钟重新确定一次位置，PATH 可能变了
+			files = collect.WatchFiles()
+		}
+		for _, f := range files {
+			t := stamp(f)
+			if old, ok := last[f]; ok && !old.Equal(t) {
+				changed(f)
+			}
+			last[f] = t
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
 }
 
 const (

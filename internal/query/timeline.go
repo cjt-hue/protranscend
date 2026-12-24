@@ -122,7 +122,7 @@ func LogText(d *DB, groups []*Group, o LogOptions) string {
 			if i == len(show)-1 && len(show) == len(g.Entries) {
 				branch = "└"
 			}
-			p.line("  %s %s", branch, e.Text)
+			p.line("  %s #%d %s", branch, e.Change.ID, e.Text)
 		}
 		if n := len(g.Entries) - len(show); n > 0 {
 			p.line("  └ 还有 %d 项，加 --all 查看", n)

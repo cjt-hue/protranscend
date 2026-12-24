@@ -165,6 +165,12 @@ func (p *printer) source(r *attribute.Result, indent string) {
 		p.line("%s来源：没有判断（变化发生时没有可用的线索）", indent)
 		return
 	}
+	if ag := r.Agent; ag != nil && ag.Level != attribute.Unknown {
+		p.line("%sAI 工具：%s（可信度：%s，%s）", indent, ag.Name, ag.Level.Label(), ag.Text)
+		if ag.Command != "" {
+			p.line("%s执行的命令：%s", indent, ag.Command)
+		}
+	}
 	if r.Level == attribute.Unknown {
 		p.line("%s来源：不确定", indent)
 		if len(r.Maybe) > 0 {
@@ -207,7 +213,7 @@ func (a CmdAnswer) Text(d *DB, full bool) string {
 		p.line("之前：%s → %s", a.Name, s.Before)
 		for _, e := range s.Causes {
 			p.line("时间：%s", When(e.Change, d.Now))
-			p.line("原因：%s", e.Text)
+			p.line("原因：%s（编号 #%d）", e.Text, e.Change.ID)
 			p.source(e.Result, "")
 		}
 	}
@@ -266,7 +272,7 @@ func (a ExtAnswer) Text(d *DB, full bool) string {
 			break
 		}
 		p.line("\n时间：%s", When(e.Change, d.Now))
-		p.line("改动：%s", e.Text)
+		p.line("改动：%s（编号 #%d）", e.Text, e.Change.ID)
 		p.source(e.Result, "")
 	}
 	return p.String()

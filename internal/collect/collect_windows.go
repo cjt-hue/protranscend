@@ -24,6 +24,17 @@ type Context struct {
 	Secret []byte      // 计算指纹的本机密钥
 	Prev   model.State // 上一次的状态，用来避免重复读取没变的文件
 	Now    model.State // 本次已采集到的部分
+	// Seal 把不能明文保存的原值加密存起来，供以后恢复；hash 是它的指纹。
+	Seal func(hash, value string)
+}
+
+// secretHash 返回指纹，并保存加密后的原值。
+func (c *Context) secretHash(value string) string {
+	h := redact.Fingerprint(c.Secret, value)
+	if c.Seal != nil {
+		c.Seal(h, value)
+	}
+	return h
 }
 
 // Collector 采集一类状态。返回错误时该类别视为“这次没看到”，不会被当成全部消失。
@@ -46,6 +57,10 @@ func All() []Collector {
 		{Category: model.Task, Privileged: true, Collect: tasks},
 		{Category: model.Assoc, Collect: assoc},
 		{Category: model.Download, Collect: downloads},
+		{Category: model.Setting, Collect: settings},
+		{Category: model.Security, Privileged: true, Collect: security},
+		{Category: model.Package, Collect: packages},
+		{Category: model.Config, Collect: configs},
 	}
 }
 
@@ -106,6 +121,15 @@ func each(r root, f func(name string, k registry.Key)) error {
 func str(k registry.Key, name string) string {
 	s, _, _ := k.GetStringValue(name)
 	return strings.TrimSpace(s)
+}
+
+func regStr(hive registry.Key, path, name string) string {
+	k, err := registry.OpenKey(hive, path, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	return str(k, name)
 }
 
 func num(k registry.Key, name string) (uint64, bool) {
@@ -222,7 +246,7 @@ func env(c *Context) (model.Items, error) {
 					a["type"] = "REG_SZ"
 				}
 			} else {
-				a["hash"] = redact.Fingerprint(c.Secret, v.value)
+				a["hash"] = c.secretHash(v.value)
 			}
 			out.Add(model.EnvKey(scope, n), a)
 		}
@@ -378,7 +402,11 @@ func assoc(*Context) (model.Items, error) {
 		if strings.EqualFold(filepath.Base(exe), "openwith.exe") || exe == "" && id == "" {
 			continue
 		}
-		out.Add(t, map[string]string{"exe": exe, "progid": id, "app": winapi.AssocQuery(t, winapi.AssocFriendlyApp)})
+		a := map[string]string{"exe": exe, "progid": id, "app": winapi.AssocQuery(t, winapi.AssocFriendlyApp)}
+		// 下面两处决定了打开方式：choice 是用户在系统设置里的选择，class 是软件登记的默认值。
+		a["choice"] = regStr(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\`+t+`\UserChoice`, "ProgId")
+		a["class"] = regStr(registry.CURRENT_USER, `Software\Classes\`+t, "")
+		out.Add(t, a)
 	}
 	return out, nil
 }
