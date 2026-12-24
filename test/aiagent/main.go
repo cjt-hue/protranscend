@@ -112,6 +112,7 @@ func shell(mode string) toolFunc {
 		c := exec.CommandContext(ctx, "pwsh", "-NoProfile", "-NonInteractive", "-Command", refreshEnv+cmd)
 		c.Env = childEnv(os.Environ())
 		c.Dir = os.TempDir()
+		c.WaitDelay = 5 * time.Second // 命令留下的子进程占着输出时不一直等
 		out, err := c.CombinedOutput()
 		if err != nil {
 			out = append(out, []byte("\n"+err.Error())...)
@@ -168,27 +169,31 @@ func (c client) chat(ctx context.Context, messages []any, tools []any) (json.Raw
 		return nil, usage{}, err
 	}
 	for attempt := 1; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, "POST", c.url+"/chat/completions", bytes.NewReader(body))
+		rctx, cancel := context.WithTimeout(ctx, 3*time.Minute) // 单个请求卡住时重试，不耗尽整次排查的时间
+		defer cancel()
+		req, err := http.NewRequestWithContext(rctx, "POST", c.url+"/chat/completions", bytes.NewReader(body))
 		if err != nil {
 			return nil, usage{}, err
 		}
 		req.Header.Set("Authorization", "Bearer "+c.key)
 		req.Header.Set("Content-Type", "application/json")
+		var status int
+		var data []byte
 		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return nil, usage{}, err
+		if err == nil {
+			status = resp.StatusCode
+			data, err = io.ReadAll(resp.Body)
+			resp.Body.Close()
 		}
-		data, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err != nil {
-			return nil, usage{}, err
-		}
-		if (resp.StatusCode == 429 || resp.StatusCode >= 500) && attempt < 4 {
+		if (err != nil || status == 429 || status >= 500) && attempt < 4 && ctx.Err() == nil {
 			time.Sleep(time.Duration(attempt) * 5 * time.Second)
 			continue
 		}
-		if resp.StatusCode != 200 {
-			return nil, usage{}, fmt.Errorf("接口返回 %d：%.500s", resp.StatusCode, data)
+		if err != nil {
+			return nil, usage{}, err
+		}
+		if status != 200 {
+			return nil, usage{}, fmt.Errorf("接口返回 %d：%.500s", status, data)
 		}
 		var r struct {
 			Choices []struct {
@@ -308,7 +313,7 @@ func main() {
 	if *mode != "alone" && *mode != "whodid" {
 		log.Fatal("-mode 只能是 alone 或 whodid")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 
 	c := client{url: baseURL, key: strings.TrimSpace(os.Getenv("MODEL_API_KEY"))}
