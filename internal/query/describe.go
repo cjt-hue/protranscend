@@ -1,0 +1,179 @@
+// Package query 回答用户的问题，并把结果写成容易看懂的中文。
+package query
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/cjt-hue/protranscend/internal/model"
+	"github.com/cjt-hue/protranscend/internal/resolve"
+)
+
+// Clock 把时间写成适合阅读的形式；不是今年的才带年份。
+func Clock(t, now time.Time) string {
+	t = t.Local()
+	if t.Year() != now.Local().Year() {
+		return t.Format("2006-01-02 15:04")
+	}
+	return t.Format("01-02 15:04")
+}
+
+// When 描述变化的发生时间。没有精确时间、且两次记录间隔较长时给出范围，不假装精确。
+func When(c *model.Change, now time.Time) string {
+	if c.Exact.IsZero() && c.At.Sub(c.After) > 15*time.Minute {
+		return Clock(c.After, now) + " 到 " + Clock(c.At, now) + " 之间"
+	}
+	return Clock(c.When(), now)
+}
+
+func pathOf(i *model.Item) string {
+	if v := i.Get("expanded"); v != "" {
+		return v
+	}
+	return i.Get("value")
+}
+
+var scopes = map[string]string{model.ScopeSystem: "系统", model.ScopeUser: "用户"}
+
+func arrow(a, b string) string {
+	if a == "" {
+		a = "（无）"
+	}
+	if b == "" {
+		b = "（无）"
+	}
+	return a + " → " + b
+}
+
+// Describe 用一句话说明一条变化。
+func Describe(c *model.Change) string {
+	it := c.Current()
+	name := it.Get("name")
+	verb := map[model.Kind]string{model.Added: "新增", model.Removed: "移除", model.Modified: "修改"}[c.Kind]
+	attr := func(label, key string) string {
+		if c.Kind == model.Modified && c.Old.Get(key) != c.New.Get(key) {
+			return "，" + label + " " + arrow(c.Old.Get(key), c.New.Get(key))
+		}
+		return ""
+	}
+	toggled := func() string {
+		if c.Kind == model.Modified && c.Old.Get("disabled") != c.New.Get("disabled") {
+			if c.New.Get("disabled") != "" {
+				return "，已被禁用"
+			}
+			return "，已被启用"
+		}
+		return ""
+	}
+	switch c.Category {
+	case model.Software:
+		switch {
+		case c.Kind == model.Added:
+			return strings.TrimSpace("安装软件 " + name + " " + it.Get("version"))
+		case c.Kind == model.Removed:
+			return strings.TrimSpace("卸载软件 " + name + " " + it.Get("version"))
+		case c.Old.Get("version") != c.New.Get("version"):
+			return "更新软件 " + name + "，" + arrow(c.Old.Get("version"), c.New.Get("version"))
+		}
+		return "软件 " + name + " 的登记信息有改动"
+	case model.Env:
+		return describeEnv(c, name, verb)
+	case model.PathExe:
+		p := it.Get("path")
+		if c.Kind == model.Modified {
+			if a, b := c.Old.Get("version"), c.New.Get("version"); a != b {
+				return "命令文件 " + p + " 版本变化，" + arrow(a, b)
+			}
+			return "命令文件 " + p + " 被替换"
+		}
+		return verb + "命令文件 " + p
+	case model.Autostart:
+		s := verb + "开机自启 " + name + attr("命令", "command") + toggled()
+		if c.Kind == model.Added {
+			s += "：" + it.Get("command")
+		}
+		return s
+	case model.Service, model.Driver:
+		n := name
+		if d := it.Get("display"); d != "" && d != name {
+			n = d + "（" + name + "）"
+		}
+		s := verb + c.Category.Label() + " " + n + attr("程序", "path") + attr("启动方式", "start") + attr("运行账户", "account") + attr("模块", "dll")
+		if c.Kind == model.Added && it.Get("path") != "" {
+			s += "：" + it.Get("path")
+		}
+		return s
+	case model.Task:
+		s := verb + "计划任务 " + name + attr("命令", "command") + toggled()
+		if c.Kind == model.Added && it.Get("command") != "" {
+			s += "：" + it.Get("command")
+		}
+		return s
+	case model.Assoc:
+		return c.Key + " 的默认打开方式 " + arrow(app(c.Old), app(c.New))
+	case model.Download:
+		s := map[model.Kind]string{model.Added: "下载了", model.Removed: "删除了下载的", model.Modified: "重新下载了"}[c.Kind] + " " + model.WinBase(it.Get("path"))
+		if h := it.Get("host"); h != "" && c.Kind != model.Removed {
+			s += "（来自 " + h + "）"
+		}
+		return s
+	}
+	return verb + c.Key
+}
+
+func app(i *model.Item) string {
+	for _, k := range []string{"app", "exe", "progid"} {
+		if v := i.Get(k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func describeEnv(c *model.Change, name, verb string) string {
+	scope := scopes[c.Key[:strings.IndexByte(c.Key, '\\')]]
+	label := scope + "环境变量 " + name
+	if name = strings.ToUpper(name); name == "PATH" {
+		if c.Old.Get("type") != c.New.Get("type") && c.New.Get("type") == "REG_SZ" {
+			return scope + " PATH 的类型被改成 REG_SZ，其中的 %变量% 不再展开，对应目录全部失效"
+		}
+		added, removed, reordered := resolve.PathDelta(pathOf(c.Old), pathOf(c.New))
+		var parts []string
+		if len(added) > 0 {
+			where := ""
+			if all := resolve.SplitPath(pathOf(c.New)); len(all) > len(added) {
+				switch {
+				case model.NormDir(all[0]) == model.NormDir(added[0]):
+					where = "（在最前面）"
+				case model.NormDir(all[len(all)-1]) == model.NormDir(added[len(added)-1]):
+					where = "（在最后面）"
+				}
+			}
+			parts = append(parts, "新增 "+strings.Join(added, "、")+where)
+		}
+		if len(removed) > 0 {
+			parts = append(parts, "移除 "+strings.Join(removed, "、"))
+		}
+		if reordered {
+			parts = append(parts, "目录顺序改变")
+		}
+		if len(parts) == 0 {
+			parts = append(parts, "写法有改动，实际目录不变")
+		}
+		return scope + " PATH " + strings.Join(parts, "；")
+	}
+	if c.Current().Get("hash") != "" {
+		if c.Kind == model.Modified {
+			return label + " 的值变了（内容不保存）"
+		}
+		return verb + label + "（内容不保存）"
+	}
+	switch c.Kind {
+	case model.Added:
+		return fmt.Sprintf("新增%s = %s", label, c.New.Get("value"))
+	case model.Removed:
+		return fmt.Sprintf("移除%s（原值 %s）", label, c.Old.Get("value"))
+	}
+	return label + "：" + arrow(pathOf(c.Old), pathOf(c.New))
+}

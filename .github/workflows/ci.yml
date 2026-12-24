@@ -1,0 +1,32 @@
+name: 测试
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+jobs:
+  unit:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go vet ./...
+      - run: go test ./...
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ['', '-Sysmon']
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: ./build.ps1
+        shell: pwsh
+      - run: ./test/e2e.ps1 ${{ matrix.mode }}
+        shell: pwsh

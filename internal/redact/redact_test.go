@@ -1,0 +1,43 @@
+package redact
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestCommand(t *testing.T) {
+	const s = "S3CRETvalue99"
+	for _, in := range []string{
+		`app.exe --token=` + s, `app.exe --token ` + s, `app.exe /password:` + s, `app.exe --my-api-key "` + s + `"`,
+		`set DB_PASSWORD=` + s, `curl -H "Authorization: Bearer ` + s + `"`, `git clone https://me:` + s + `@host/x.git`,
+		`curl https://host/a?sig=` + s, `x sk-abcdefghij` + s, `app --secret '` + s + `'`,
+	} {
+		if out := Command(in); strings.Contains(out, s) {
+			t.Errorf("没有脱敏: %q -> %q", in, out)
+		}
+	}
+	for _, in := range []string{
+		`"C:\Program Files\Git\git-bash.exe" --cd-to-home`, `C:\Windows\system32\svchost.exe -k netsvcs -p`,
+		`setx PATH "C:\a;C:\b"`, `msiexec /i C:\x\setup.msi /qn`,
+	} {
+		if out := Command(in); out != in {
+			t.Errorf("误删: %q -> %q", in, out)
+		}
+	}
+}
+
+func TestURL(t *testing.T) {
+	if got := URL("https://u:p@dl.example.com/a/b.exe?token=1#x"); got != "https://dl.example.com/a/b.exe" {
+		t.Error(got)
+	}
+	if URL("about:internet") != "" {
+		t.Error("非网址应为空")
+	}
+}
+
+func TestFingerprint(t *testing.T) {
+	a := Fingerprint([]byte("k1"), "v")
+	if a != Fingerprint([]byte("k1"), "v") || a == Fingerprint([]byte("k2"), "v") || a == Fingerprint([]byte("k1"), "w") {
+		t.Error("指纹应随密钥和内容变化")
+	}
+}
