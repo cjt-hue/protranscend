@@ -262,6 +262,10 @@ func describeEnv(c *model.Change, name, verb string) string {
 			}
 		}
 		s := scope + " PATH " + strings.Join(parts, "；")
+		// 原文一个字没动、展开结果变了：改的是它引用的变量。不说清楚会被当成有人改过 PATH。
+		if v := c.New.Get("value"); v != "" && c.Old.Get("value") == v && c.Old.Get("type") == c.New.Get("type") && pathOf(c.Old) != pathOf(c.New) {
+			s = scope + " PATH 本身没有改，是它引用的变量变了；展开后" + strings.Join(parts, "；")
+		}
 		// setx 会把超过 1024 个字符的内容直接截断。
 		if n := len([]rune(c.New.Get("value"))); n >= 1023 && n <= 1024 && len(c.Old.Get("value")) > n/2 {
 			s += "；长度正好在 1024 个字符处断开，很可能是被 setx 截断了"

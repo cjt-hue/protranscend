@@ -47,6 +47,8 @@ func TestDescribe(t *testing.T) {
 			`用户环境变量 API_KEY 的值变了（内容不显示）`},
 		{model.Change{Category: model.Env, Key: `system\PATH`, Kind: model.Modified, Old: env("name", "Path", "value", `%SystemRoot%`), New: env("name", "Path", "value", `%SystemRoot%`, "type", "REG_SZ")},
 			`系统 PATH 的类型被改成 REG_SZ，其中的 %变量% 不再展开，对应目录全部失效`},
+		{model.Change{Category: model.Env, Key: `system\PATH`, Kind: model.Modified, Old: env("name", "Path", "value", `C:\c;%H%\bin`, "expanded", `C:\c;C:\one\bin`), New: env("name", "Path", "value", `C:\c;%H%\bin`, "expanded", `C:\c;C:\two\bin`)},
+			`系统 PATH 本身没有改，是它引用的变量变了；展开后新增 C:\two\bin（在最后面）；移除 C:\one\bin`},
 		{model.Change{Category: model.Software, Kind: model.Modified, Old: env("name", "X", "version", "1"), New: env("name", "X", "version", "2")}, `更新软件 X，1 → 2`},
 		{model.Change{Category: model.Assoc, Key: ".mp4", Kind: model.Modified, Old: env("app", "A"), New: env("app", "B")}, `.mp4 的默认打开方式 A → B`},
 		{model.Change{Category: model.Autostart, Kind: model.Modified, Old: env("name", "X", "command", "c"), New: env("name", "X", "command", "c", "disabled", "1")}, `修改开机自启 X，已被禁用`},
