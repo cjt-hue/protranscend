@@ -57,10 +57,11 @@ CREATE TABLE IF NOT EXISTS marks(id INTEGER PRIMARY KEY, name TEXT NOT NULL, at 
 type Store struct {
 	db   *sql.DB
 	path string
+	// Recovered 不为空时，说明这次打开时发现数据库损坏并做了处理。
+	Recovered string
 }
 
-// Open 打开或新建数据库。
-func Open(path string) (*Store, error) {
+func openDB(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}

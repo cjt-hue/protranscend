@@ -80,6 +80,11 @@ foreach ($f in $faults) {
     $e = @($e | Where-Object { $_ })
     $good = $e.Count -ge 1 -and $e[0].change.key -like $f[3] -and @($e | Where-Object { $_.change.key -like '*noise*' }).Count -eq 0
     if ($good) { $ok++ }
+    # 导出现场，供离线回放测试使用
+    if ($good -and -not $Sysmon -and $q[0] -in 'cmd', 'ext') {
+        $data = go run "$PSScriptRoot\fixture" "$env:WHODID_DATA\whodid.db" $q[0] $q[1] $f[3]
+        Write-Host "FIXTURE $i $data"
+    }
     $from = if ($e) { $e[0].source.source }
     if ($good -and $from) { $src++ }
     if (-not $good) {

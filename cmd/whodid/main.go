@@ -361,6 +361,9 @@ func (a *app) withStore(f func(*store.Store, engine.System) error) error {
 		return err
 	}
 	defer s.Close()
+	if s.Recovered != "" {
+		fmt.Fprintln(a.warn, "注意：", s.Recovered)
+	}
 	return f(s, sys)
 }
 
@@ -586,6 +589,11 @@ func (a *app) status(s *store.Store, sys engine.System) error {
 			}
 		}
 	}
+	if gap, err := s.Meta("gap"); err != nil {
+		return err
+	} else if gap != "" {
+		a.say(gap)
+	}
 	a.say(fmt.Sprintf("数据：%s（%.1f MB）", s.Path(), float64(st.Size)/(1<<20)))
 	return nil
 }
@@ -609,7 +617,11 @@ func (a *app) purge(yes bool) error {
 		}
 		a.say("后台记录已停止，下次登录或运行 whodid install 时会重新开始")
 	}
-	for _, f := range []string{path, path + "-wal", path + "-shm", filepath.Join(filepath.Dir(path), "watch.log"), filepath.Join(filepath.Dir(path), "watch.log.old")} {
+	extra, err := filepath.Glob(path + ".*") // 备份和损坏时留下的旧文件
+	if err != nil {
+		return err
+	}
+	for _, f := range append(extra, path, path+"-wal", path+"-shm", filepath.Join(filepath.Dir(path), "watch.log"), filepath.Join(filepath.Dir(path), "watch.log.old")) {
 		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
