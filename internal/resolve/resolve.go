@@ -261,9 +261,9 @@ func culprits(before model.State, batch, rel []*model.Change, name string, want 
 			continue
 		}
 		refs := referenced(c, batch)
-		alone := func(it *model.Item, newVars bool) bool { // 只让其中一方改变，看结果是否相同
+		alone := func(it, other *model.Item) bool { // 只让其中一方改变，看结果是否相同
 			only := *c
-			only.New = withVars(it, refs, newVars)
+			only.New = withVars(it, other, refs)
 			set := append([]*model.Change(nil), keep...)
 			set[i] = &only
 			return try(set)
@@ -273,9 +273,9 @@ func culprits(before model.State, batch, rel []*model.Change, name string, want 
 			env = append(env, c)
 		case c.Old.Get("value") == c.New.Get("value"):
 			env = append(env, refs...)
-		case alone(c.New, false):
+		case alone(c.New, c.Old):
 			env = append(env, c)
-		case alone(c.Old, true):
+		case alone(c.Old, c.New):
 			env = append(env, refs...)
 		default:
 			env = append(append(env, refs...), c)
@@ -312,31 +312,35 @@ func referenced(c *model.Change, batch []*model.Change) []*model.Change {
 
 func varName(c *model.Change) string { return c.Key[strings.IndexByte(c.Key, '\\')+1:] }
 
-// withVars 按指定的一方（变化前或变化后）的变量值，重新得到 PATH 的展开结果。
-func withVars(it *model.Item, refs []*model.Change, newVars bool) *model.Item {
-	vals := map[string]string{}
-	for _, r := range refs {
-		v := r.Old
-		if newVars {
-			v = r.New
+// withVars 保留 it 的原文，但引用了 refs 的目录改用另一方（变化前或变化后）的展开结果。
+// 多数变量只保存了指纹，不知道原值，所以从 other 里相同写法的目录取展开结果。
+func withVars(it, other *model.Item, refs []*model.Change) *model.Item {
+	expansions := func(it *model.Item) ([]string, map[string]string) {
+		raw, full := SplitPath(it.Get("value")), SplitPath(value(it))
+		m := map[string]string{}
+		if len(raw) == len(full) { // 变量的值里含有分号时对不上，只能放弃
+			for i, d := range raw {
+				m[d] = full[i]
+			}
 		}
-		if v != nil {
-			vals[varName(r)] = value(v)
-		}
+		return raw, m
 	}
-	raw, full := SplitPath(it.Get("value")), SplitPath(value(it))
-	for i, d := range raw {
-		uses := false
+	dirs, own := expansions(it)
+	_, theirs := expansions(other)
+	for i, d := range dirs {
+		src := own
 		for _, r := range refs {
-			uses = uses || References(d)[varName(r)]
+			if References(d)[varName(r)] {
+				src = theirs
+			}
 		}
-		if uses {
-			raw[i] = Expand(d, func(n string) (string, bool) { v, ok := vals[n]; return v, ok })
-		} else if len(raw) == len(full) {
-			raw[i] = full[i] // 其余目录沿用记录时的展开结果
+		if v, ok := src[d]; ok {
+			dirs[i] = v
+		} else if v, ok := own[d]; ok {
+			dirs[i] = v
 		}
 	}
-	return &model.Item{Key: it.Key, Attrs: map[string]string{"value": it.Get("value"), "expanded": strings.Join(raw, ";")}}
+	return &model.Item{Key: it.Key, Attrs: map[string]string{"value": it.Get("value"), "expanded": strings.Join(dirs, ";")}}
 }
 
 // PathDelta 比较两个 PATH，返回新增、删除的目录，以及共同目录的相对顺序是否改变。

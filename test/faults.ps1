@@ -28,7 +28,7 @@ $c = Tool 'c' 'kappa.exe'; $d = Tool 'd' 'mu.exe' $stub2
 $h1 = Tool 'home1\bin' 'theta.exe'; $h2 = Tool 'home2\bin' 'theta.exe' $stub2
 SetSys TOOL_HOME "$w\home1"
 SetSys Path ("$c;$d;$a;$b;%TOOL_HOME%\bin;" + (SysPath))
-foreach ($e in 'log', 'csv', 'xyz') {
+foreach ($e in 'md', 'csv') {
     New-Item "HKCU:\Software\Classes\.$e" -Force -Value 'old.app' | Out-Null
 }
 New-Item HKCU:\Software\Classes\old.app\shell\open\command -Force -Value "`"$a\alpha.exe`" `"%1`"" | Out-Null
@@ -52,7 +52,7 @@ $faults = @(
     @('TOOL_HOME 指向别处', { SetSys TOOL_HOME "$w\home2" }, @('cmd', 'theta'), 'system\TOOL_HOME'),
     @('TOOL_HOME 被删除', { Remove-ItemProperty $smEnv TOOL_HOME }, @('cmd', 'theta'), 'system\TOOL_HOME'),
     @('用户 PATH 带来新命令', { Set-ItemProperty HKCU:\Environment Path ((Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') + ';' + (Tool 'n5' 'newcmd.exe')) }, @('cmd', 'newcmd'), 'user\PATH'),
-    @('.log 打开方式被改', { Set-Item HKCU:\Software\Classes\.log 'new.app' }, @('ext', '.log'), '.log'),
+    @('.md 打开方式被改', { Set-Item HKCU:\Software\Classes\.md 'new.app' }, @('ext', '.md'), '.md'),
     @('.csv 打开方式被改', { Set-Item HKCU:\Software\Classes\.csv 'new.app' }, @('ext', '.csv'), '.csv'),
     @('不明程序来自自启项', { New-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run ghost1 -Value (Tool 'g1' 'ghost1.exe' | ForEach-Object { "$_\ghost1.exe" }) | Out-Null }, @('proc', 'ghost1'), 'hkcu\run\ghost1'),
     @('不明程序来自服务', { sc.exe create ghost2 binPath= "$(Tool 'g2' 'ghost2.exe')\ghost2.exe" | Out-Null }, @('proc', 'ghost2'), 'ghost2'),

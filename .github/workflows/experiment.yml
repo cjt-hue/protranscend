@@ -5,6 +5,7 @@ on:
     branches: ['claude/**']
     paths: ['test/attribution.ps1', 'test/packages.ps1', 'test/faults.ps1', 'test/score/**', '.github/workflows/experiment.yml']
 permissions: { contents: read }
+concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   faults:
     strategy:

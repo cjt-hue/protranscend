@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, 'claude/**']
   pull_request:
+concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   unit:
     strategy:
@@ -32,3 +33,6 @@ jobs:
         shell: pwsh
       - run: ./test/${{ matrix.script }}
         shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: matrix.script == 'e2e.ps1'
+        with: { name: whodid-windows-x64, path: dist }

@@ -173,13 +173,13 @@ func TestPathDelta(t *testing.T) {
 // PATH 和它引用的变量同时改变时，要指出真正有影响的那一个。
 func TestVariableAndPathChangeTogether(t *testing.T) {
 	w := newWorld()
-	w.put(model.Env, `system\JAVA_HOME`, path(`C:\jdk17`, ""))
+	w.put(model.Env, `system\JAVA_HOME`, &model.Item{Attrs: map[string]string{"hash": "1"}})
 	w.put(model.Env, `system\PATH`, path(`%JAVA_HOME%\bin;%W%\x`, `C:\jdk17\bin;C:\W\x`))
 	w.put(model.PathExe, `c:\jdk17\bin\java.exe`, exe(`C:\jdk17\bin\java.exe`, "17"))
 	w.put(model.PathExe, `c:\w\x\tool.exe`, exe(`C:\W\x\tool.exe`, "1"))
 	w.changes = nil
 	w.step(func() {
-		w.put(model.Env, `system\JAVA_HOME`, path(`C:\jdk8`, ""))
+		w.put(model.Env, `system\JAVA_HOME`, &model.Item{Attrs: map[string]string{"hash": "2"}})
 		w.put(model.Env, `system\PATH`, path(`C:\new;%JAVA_HOME%\bin;%W%\x`, `C:\new;C:\jdk8\bin;C:\W\x`))
 		w.put(model.PathExe, `c:\jdk8\bin\java.exe`, exe(`C:\jdk8\bin\java.exe`, "8"))
 		w.put(model.PathExe, `c:\new\tool.exe`, exe(`C:\new\tool.exe`, "2"))
@@ -189,5 +189,22 @@ func TestVariableAndPathChangeTogether(t *testing.T) {
 		if len(h) != 1 || len(h[0].Changes) != 1 || h[0].Changes[0].Key != key {
 			t.Errorf("%s 的原因应是 %s: %+v", name, key, h)
 		}
+	}
+}
+
+func TestReferencedVariableRemoved(t *testing.T) {
+	w := newWorld()
+	w.put(model.Env, `system\JAVA_HOME`, &model.Item{Attrs: map[string]string{"hash": "3"}})
+	w.put(model.Env, `system\PATH`, path(`%JAVA_HOME%\bin;%W%\x`, `C:\jdk17\bin;C:\W\x`))
+	w.put(model.PathExe, `c:\jdk17\bin\java.exe`, exe(`C:\jdk17\bin\java.exe`, "17"))
+	w.changes = nil
+	w.step(func() {
+		w.put(model.Env, `system\JAVA_HOME`, nil)
+		w.put(model.Env, `system\PATH`, path(`%JAVA_HOME%\bin;%W%\x;C:\noise`, `%JAVA_HOME%\bin;C:\W\x;C:\noise`))
+		w.put(model.PathExe, `c:\jdk17\bin\java.exe`, nil)
+	})
+	h := History(w.st, w.changes, "java")
+	if len(h) != 1 || len(h[0].Changes) != 1 || h[0].Changes[0].Key != `system\JAVA_HOME` {
+		t.Fatalf("根本原因应是 JAVA_HOME: %+v", h)
 	}
 }
