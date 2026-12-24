@@ -216,6 +216,9 @@ func (a *analyzer) dirs(it *model.Item) []string {
 	if d := strings.Trim(it.Get("location"), `" `); d != "" && a.specific(d) {
 		return []string{d}
 	}
+	if d := it.Get("msidir"); d != "" {
+		return []string{d}
+	}
 	for _, n := range []string{"icon", "uninstall"} {
 		for _, p := range Paths(it.Get(n)) {
 			d := model.WinDir(p)
@@ -235,6 +238,11 @@ func (a *analyzer) dirs(it *model.Item) []string {
 
 // InstallDirs 推断软件的安装目录，供其他包使用。
 func InstallDirs(it *model.Item) []string { return (&analyzer{}).dirs(it) }
+
+// Specific 判断一个目录是否专属于某个软件。
+func Specific(dir, winDir string) bool {
+	return (&analyzer{in: Input{WinDir: winDir}}).specific(dir)
+}
 
 // specific 排除多个软件共用的目录，否则“路径在目录内”毫无意义。
 func (a *analyzer) specific(d string) bool {

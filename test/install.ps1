@@ -1,0 +1,60 @@
+# 测试安装、后台自动记录和卸载。-Enhanced 时测试增强模式和 Windows 自带的 Sysmon。
+param([switch]$Enhanced)
+. $PSScriptRoot\common.ps1
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+function UserPath { (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+function UserPathKind { try { (Get-Item HKCU:\Environment).GetValueKind('Path') } catch { 'None' } }
+function WaitFor([string]$key, [int]$sec) { # 等后台记录发现变化；log 命令本身不会触发记录
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt $sec) {
+        $e = @((Json log --since 1h).entries) | Where-Object { $_.change.key -eq $key }
+        if ($e) { Write-Host ("  {0:n1} 秒后发现" -f $sw.Elapsed.TotalSeconds); return $e }
+        Start-Sleep 1
+    }
+}
+$p0 = UserPath; $k0 = UserPathKind
+
+& $Whodid install @(if ($Enhanced) { '--enhanced' }) | Out-Host
+Check '安装成功' ($LASTEXITCODE -eq 0)
+$dir = if ($Enhanced) { "$env:ProgramFiles\whodid" } else { "$env:LOCALAPPDATA\Programs\whodid" }
+Check '程序已复制' ((Test-Path "$dir\whodid.exe") -and (Test-Path "$dir\whodidw.exe"))
+Check 'PATH 已加入' ((UserPath).Split(';') -contains $dir)
+Check 'PATH 类型不变' ($k0 -eq 'None' -or (UserPathKind) -eq $k0)
+if ($Enhanced) { Check '计划任务已创建' (Get-ScheduledTask whodid -ErrorAction SilentlyContinue) }
+else { Check '自启项已创建' ((Get-ItemProperty $run).whodid -like '*whodidw.exe" watch') }
+Start-Sleep 12
+& $Whodid status | Out-Host
+$proc = Get-Process whodidw -ErrorAction SilentlyContinue
+Check '后台正在运行' $proc
+
+setx WHODID_BG 1 | Out-Null
+$e = WaitFor 'user\WHODID_BG' 30
+Check '后台自动发现环境变量变化' $e
+if ($Enhanced) {
+    Start-Sleep 5
+    setx WHODID_BG2 1 | Out-Null   # 再触发一次，读入稍晚写进日志的事件
+    WaitFor 'user\WHODID_BG2' 30 | Out-Null
+    $e = @((Json log --since 1h).entries) | Where-Object { $_.change.key -eq 'user\WHODID_BG' }
+    Check '自带的 Sysmon 能查到来源' ($e.source.source -eq 'setx.exe') ($e.source | ConvertTo-Json -Depth 5 -Compress)
+}
+& $Whodid watch | Out-Host
+Check '不能重复启动后台记录' ($LASTEXITCODE -ne 0)
+$proc = Get-Process whodidw
+Write-Host ("后台内存 {0:n1} MB，累计 CPU {1:n2} 秒" -f ($proc.PrivateMemorySize64 / 1MB), $proc.CPU)
+
+& "$dir\whodid.exe" uninstall | Out-Host
+Check '卸载成功' ($LASTEXITCODE -eq 0)
+Start-Sleep 5
+Check '后台已停止' (-not (Get-Process whodidw -ErrorAction SilentlyContinue))
+Check '程序已删除' (-not (Test-Path $dir)) (Get-ChildItem $dir -ErrorAction SilentlyContinue)
+Check 'PATH 已还原' ((UserPath) -eq $p0) (UserPath)
+Check '自启已移除' (-not (Get-ItemProperty $run -ErrorAction SilentlyContinue).whodid -and -not (Get-ScheduledTask whodid -ErrorAction SilentlyContinue))
+if ($Enhanced) {
+    & $Whodid sysmon off | Out-Host
+    Check 'Sysmon 已停用' ($LASTEXITCODE -eq 0 -and -not (Get-Service Sysmon -ErrorAction SilentlyContinue))
+}
+Check '数据仍保留' (Test-Path "$env:LOCALAPPDATA\whodid\whodid.db")
+& $Whodid purge --yes | Out-Host
+Check '清空数据' (-not (Test-Path "$env:LOCALAPPDATA\whodid\whodid.db"))
+Get-Content "$env:LOCALAPPDATA\whodid\watch.log" -ErrorAction SilentlyContinue | Out-Host
+Finish

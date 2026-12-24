@@ -15,11 +15,13 @@ jobs:
         with: { go-version-file: go.mod }
       - run: go vet ./...
       - run: go test ./...
-  e2e:
+      - if: runner.os == 'Windows'
+        run: go test -v -run Stable ./internal/collect
+  windows:
     strategy:
       fail-fast: false
       matrix:
-        mode: ['', '-Sysmon']
+        script: [e2e.ps1, e2e.ps1 -Sysmon, install.ps1, install.ps1 -Enhanced]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -28,5 +30,5 @@ jobs:
         with: { go-version-file: go.mod }
       - run: ./build.ps1
         shell: pwsh
-      - run: ./test/e2e.ps1 ${{ matrix.mode }}
+      - run: ./test/${{ matrix.script }}
         shell: pwsh

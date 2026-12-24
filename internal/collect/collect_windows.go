@@ -113,7 +113,7 @@ func num(k registry.Key, name string) (uint64, bool) {
 	return n, err == nil
 }
 
-func software(*Context) (model.Items, error) {
+func software(c *Context) (model.Items, error) {
 	out := model.Items{}
 	for _, r := range softwareRoots {
 		err := each(r, func(id string, k registry.Key) {
@@ -131,6 +131,7 @@ func software(*Context) (model.Items, error) {
 			return nil, err
 		}
 	}
+	fillMSIDirs(out, c.Prev[model.Software])
 	return out, storeApps(out)
 }
 
