@@ -35,7 +35,7 @@ $cases = @(
 )
 if ($cases.Count -ne $faults.Count) { throw '现象和故障数量不一致' }
 if (-not $Dry) { Remove-Item "$PSScriptRoot\..\test", "$PSScriptRoot\..\internal" -Recurse -Force -ErrorAction SilentlyContinue }
-$i = 0
+$i = 0; $errors = @()
 foreach ($f in $faults) {
     $i++
     Noise $i
@@ -48,7 +48,7 @@ foreach ($f in $faults) {
         if ($spent -ge $Budget) { throw "已花 `$$spent，达到上限 `$$Budget，停止" }
         [string[]]$extra = @(); if ($Dry) { $extra = @('-dry') } # 不这样写，单个元素会退化成字符串
         & "$bin\aiagent.exe" -mode $mode -whodid $Whodid -id $i -symptom $cases[$i - 1][0] -expect $cases[$i - 1][1] -out $out @extra
-        if ($LASTEXITCODE) { throw "aiagent 出错（故障 $i $mode）" }
+        if ($LASTEXITCODE) { $errors += "$i/$mode"; Write-Host "aiagent 出错（故障 $i $mode），继续下一个" }
     }
 }
 if ($script:srv) { Stop-Process $script:srv.Id -ErrorAction SilentlyContinue }
@@ -57,3 +57,4 @@ foreach ($g in $r | Group-Object mode) {
     Write-Host ("{0}：{1} / {2} 匹配，平均 {3:n1} 轮，费用≈`${4:n4}（非高峰价）" -f $g.Name, @($g.Group | Where-Object correct).Count, $g.Count,
         ($g.Group.turns | Measure-Object -Average).Average, ($g.Group.cost_usd | Measure-Object -Sum).Sum)
 }
+if ($errors) { Write-Host "没有跑成的：$($errors -join ', ')"; exit 1 }
