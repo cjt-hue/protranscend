@@ -46,7 +46,7 @@ foreach ($f in $faults) {
     foreach ($mode in 'alone', 'whodid') {
         $spent = if (Test-Path $out) { (Get-Content $out | ForEach-Object { ($_ | ConvertFrom-Json).cost_usd } | Measure-Object -Sum).Sum } else { 0 }
         if ($spent -ge $Budget) { throw "已花 `$$spent，达到上限 `$$Budget，停止" }
-        $extra = if ($Dry) { @('-dry') } else { @() }
+        [string[]]$extra = @(); if ($Dry) { $extra = @('-dry') } # 不这样写，单个元素会退化成字符串
         & "$bin\aiagent.exe" -mode $mode -whodid $Whodid -id $i -symptom $cases[$i - 1][0] -expect $cases[$i - 1][1] -out $out @extra
         if ($LASTEXITCODE) { throw "aiagent 出错（故障 $i $mode）" }
     }
