@@ -37,6 +37,7 @@ $a = Json cmd git
 Check 'cmd：指向新文件' ($a.now.path -eq "$w\new\git.exe") $a.now.path
 Check 'cmd：记得原来的位置' ($a.steps[0].before.path -eq $git) $a.steps[0].before.path
 Check 'cmd：原因是系统 PATH' ($a.steps[0].causes.Count -eq 1 -and $a.steps[0].causes[0].change.key -eq 'system\PATH')
+Check 'cmd：撤掉原因后能恢复（内存验证）' ($a.steps[0].undo -match '就会回到') $a.steps[0].undo
 & $Whodid cmd git | Out-Host
 
 # AI 接口：以 MCP 客户端的身份连接并提问

@@ -126,12 +126,13 @@ type Link struct {
 
 // Install 是一次软件、更新或驱动的安装，来自 Windows 日志、注册表或本工具的记录。
 type Install struct {
-	At    time.Time
-	Day   bool // 只知道是哪一天
-	Text  string
-	Name  string
-	Dirs  []string
-	Known bool // 来自本工具的记录
+	At     time.Time
+	Day    bool // 只知道是哪一天
+	Text   string
+	Name   string
+	Dirs   []string
+	Known  bool // 来自本工具的记录
+	Kernel bool // 系统目录里的驱动，只可能和蓝屏、硬件问题有关
 }
 
 var codes = map[string]string{
@@ -149,6 +150,8 @@ var codes = map[string]string{
 	"c06d007f": "DLL 里找不到需要的函数，版本不匹配",
 	"e0434352": ".NET 程序出现没有处理的错误",
 	"e06d7363": "C++ 程序出现没有处理的错误",
+	"80131623": ".NET 程序遇到无法继续的错误，主动中止",
+	"80131506": ".NET 运行时内部出错",
 	"40000015": "程序主动中止",
 	"80000003": "程序遇到断点或内部检查失败",
 }
@@ -432,6 +435,7 @@ func Installs(events []Event) []Install {
 			if n := strings.LastIndexByte(path, '\\'); n > 0 {
 				i.Dirs = []string{strings.Trim(path[:n], `"`)}
 			}
+			i.Kernel = strings.Contains(strings.ToLower(path), `system32\drivers\`)
 			out = append(out, i)
 		}
 	}
@@ -576,7 +580,7 @@ func (p *Problem) link(installs []Install, oldest time.Time) {
 		}
 		if p.about(in) {
 			same = append(same, Link{in.At, in.Text, "涉及同一个软件，并且在第一次出错之前", true})
-		} else if d <= 24*time.Hour {
+		} else if d <= 24*time.Hour && (!in.Kernel || p.lowLevel()) {
 			near = append(near, Link{in.At, in.Text, "只是时间接近，不能说明是它造成的", false})
 		}
 	}
@@ -598,15 +602,28 @@ func (p *Problem) about(in Install) bool {
 	if p.Software != "" && strings.EqualFold(p.Software, in.Name) {
 		return true
 	}
-	words := map[string]bool{}
-	for _, w := range reWord.FindAllString(strings.ToLower(in.Name), -1) {
-		words[w] = true
-	}
-	for _, n := range p.names {
-		n = strings.TrimSuffix(strings.ToLower(n), ".exe")
-		if len(n) >= 4 && !common[n] && words[n] {
-			return true
+	for _, f := range p.paths {
+		if model.Within(f, `C:\Windows`) {
+			return false // 系统自带的程序，名字碰巧相同不算
 		}
 	}
+	// 软件名里第一个有辨识度的词，要和程序名相同。
+	for _, w := range reWord.FindAllString(strings.ToLower(in.Name), -1) {
+		if common[w] {
+			continue
+		}
+		for _, n := range p.names {
+			if n = strings.TrimSuffix(strings.ToLower(n), ".exe"); len(n) >= 4 && n == w {
+				return true
+			}
+		}
+		break
+	}
 	return false
+}
+
+// lowLevel 表示问题出在驱动或硬件这一层。
+func (p *Problem) lowLevel() bool {
+	kind, _, _ := strings.Cut(p.key, `\`)
+	return strings.Contains("bsod power display whea pnp disk", kind)
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/cjt-hue/protranscend/internal/attribute"
 	"github.com/cjt-hue/protranscend/internal/model"
+	"github.com/cjt-hue/protranscend/internal/resolve"
 )
 
 // Supported 判断这类变化能不能撤销；不能时说明原因和应该怎么做。
@@ -36,8 +37,11 @@ func Supported(c *model.Change) error {
 		return nil
 	case model.Setting:
 		kind, _, _ := strings.Cut(c.Key, `\`)
-		if kind == "dns" {
+		switch kind {
+		case "dns":
 			return errors.New("请在网络设置里参考旧值手动改回 DNS")
+		case "link":
+			return errors.New("这是目录链接，多由 nvm 之类的版本管理工具维护；请用那个工具切换回原来的版本")
 		}
 		return nil
 	case model.Config:
@@ -67,7 +71,7 @@ func Supported(c *model.Change) error {
 // 每一类用来判断“是不是同一个值”的属性。其余属性由它们推导而来，或只用于展示。
 var identity = map[model.Category][]string{
 	model.Env:       {"value", "hash", "type"},
-	model.Autostart: {"raw", "file", "disabled"},
+	model.Autostart: {"raw", "type", "file", "disabled"},
 	model.Assoc:     {"choice", "class"},
 	model.Setting:   {"state", "raw", "bypass", "server", "value"},
 	model.Config:    {"hash"},
@@ -115,6 +119,82 @@ func Check(c *model.Change, now *model.Item, changes []*model.Change, results ma
 		break
 	}
 	return errors.New(msg)
+}
+
+// Rebase 让撤销适应现在的值，返回实际要执行的变化（New 是现在的值，Old 是要写回的值）。
+//
+// 多数类别要求现在的值就是这条变化留下的。PATH 是许多软件共用的列表，之后别的软件正常加进去一项
+// 不应该算冲突，所以按条目处理：只去掉这次加的，补回这次删的，其余保持现在的样子。
+func Rebase(c *model.Change, now *model.Item, changes []*model.Change, results map[int64]*attribute.Result) (*model.Change, error) {
+	err := Check(c, now, changes, results)
+	if err == nil {
+		return c, nil
+	}
+	if c.Category != model.Env || !strings.HasSuffix(c.Key, `\PATH`) || c.Kind != model.Modified || now == nil || Same(c.Category, now, c.Old) || Supported(c) != nil {
+		return nil, err
+	}
+	typ := now.Get("type")
+	if c.Old.Get("type") != c.New.Get("type") && typ == c.New.Get("type") {
+		typ = c.Old.Get("type")
+	}
+	v, ok := MergePath(c.Old.Get("value"), c.New.Get("value"), now.Get("value"))
+	if !ok {
+		return nil, err
+	}
+	if v == now.Get("value") && typ == now.Get("type") {
+		return nil, errors.New("这次改动留下的内容已经不在了，不需要撤销")
+	}
+	item := func(value, typ string) *model.Item {
+		return &model.Item{Key: c.Key, Attrs: map[string]string{"name": now.Get("name"), "value": value, "type": typ}}
+	}
+	m := *c
+	m.New, m.Old = now, item(v, typ)
+	return &m, nil
+}
+
+// MergePath 从现在的 PATH 里撤掉“旧 → 新”这次改动。只调整过顺序时无法合并，ok 为 false。
+func MergePath(old, new, now string) (string, bool) {
+	o, n, cur := resolve.SplitPath(old), resolve.SplitPath(new), resolve.SplitPath(now)
+	has := func(list []string, d string) int {
+		for i, x := range list {
+			if model.NormDir(x) == model.NormDir(d) {
+				return i
+			}
+		}
+		return -1
+	}
+	added, removed, reordered := resolve.PathDelta(old, new)
+	if reordered || len(added)+len(removed) == 0 {
+		return "", false
+	}
+	for _, d := range added {
+		if i := has(cur, d); i >= 0 {
+			cur = append(cur[:i:i], cur[i+1:]...)
+		}
+	}
+	for _, d := range removed {
+		if has(cur, d) >= 0 {
+			continue
+		}
+		// 放回原来的邻居旁边：PATH 的先后决定运行哪一个同名命令。
+		at := -1
+		for i := has(o, d) - 1; i >= 0 && at < 0; i-- {
+			if j := has(cur, o[i]); j >= 0 {
+				at = j + 1
+			}
+		}
+		for i := has(o, d) + 1; i < len(o) && at < 0; i++ {
+			at = has(cur, o[i])
+		}
+		if at < 0 {
+			at = 0 // 原来的内容一项都不剩，说明后来加的都是新的，旧内容应排在前面
+			for at < len(cur) && has(n, cur[at]) < 0 && has(removed, cur[at]) >= 0 {
+				at++
+			}
+		}
+		cur = append(cur[:at:at], append([]string{d}, cur[at:]...)...)
+	}
+	return strings.Join(cur, ";"), true
 }
 
 // Inverse 返回撤销时要执行的反向变化，用来预览。

@@ -414,7 +414,7 @@ func (a *app) restore(p prompter) error {
 			}
 			if err := k.Apply(st); err != nil {
 				failed++
-				fmt.Fprintf(a.out, "失败 %s：%v\n", st.Path, err)
+				fmt.Fprintf(a.out, "失败 %s：%v\n", st.Path, platform.ExplainBusy(err, st.Path))
 			}
 		}
 		if _, err := k.Scan(); err != nil {

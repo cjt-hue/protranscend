@@ -259,12 +259,12 @@ func (u *Uninstaller) Start(quiet bool) error {
 }
 
 // setString 写入字符串，尽量保持原来的类型；含 %变量% 的内容必须用可展开的类型。
-func setString(k registry.Key, name, value string, plain bool) error {
-	_, typ, err := k.GetStringValue(name)
-	if plain || !strings.Contains(value, "%") && (err != nil || typ != registry.EXPAND_SZ) {
-		return k.SetStringValue(name, value)
+// setString 写回字符串，类型必须和原来一样：类型错了，里面的 %变量% 就不会展开。
+func setString(k registry.Key, name, value, typ string) error {
+	if typ == "REG_EXPAND_SZ" {
+		return k.SetExpandStringValue(name, value)
 	}
-	return k.SetExpandStringValue(name, value)
+	return k.SetStringValue(name, value)
 }
 
 func deleteValue(k registry.Key, name string) error {
@@ -294,7 +294,7 @@ func restoreEnv(c *model.Change, reveal func(string) (string, error)) error {
 				return err
 			}
 		}
-		err = setString(k, c.Old.Get("name"), value, c.Old.Get("type") == "REG_SZ")
+		err = setString(k, c.Old.Get("name"), value, c.Old.Get("type"))
 	}
 	if err != nil {
 		return err
@@ -337,7 +337,7 @@ func restoreAutostart(c *model.Change, reveal func(string) (string, error), remo
 		if err != nil {
 			return err
 		}
-		if err := setString(k, name, cmd, false); err != nil {
+		if err := setString(k, name, cmd, c.Old.Get("type")); err != nil {
 			return err
 		}
 	}

@@ -92,3 +92,28 @@ func TestEditHosts(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestMergePath(t *testing.T) {
+	for _, x := range []struct{ name, old, new, now, want string }{
+		{"之后又加了一项", `A;B;C`, `X;A;B;C`, `X;A;B;C;D`, `A;B;C;D`},
+		{"删掉的放回原位", `A;B;C`, `A;C`, `A;C;D`, `A;B;C;D`},
+		{"被整个覆盖后又有软件加了一项", `A;%B%\b;C`, `C:\only`, `C:\only;D`, `A;%B%\b;C;D`},
+		{"setx 截断留下半截目录", `A;C:\long\dir;C`, `A;C:\lon`, `Z;A;C:\lon`, `Z;A;C:\long\dir;C`},
+		{"大小写和结尾斜杠不同也算同一项", `A;B`, `A;B;C:\x`, `a;b;c:\X\;D`, `a;b;D`},
+	} {
+		if got, ok := MergePath(x.old, x.new, x.now); !ok || got != x.want {
+			t.Errorf("%s：%s", x.name, got)
+		}
+	}
+	if _, ok := MergePath("A;B", "B;A", "B;A;C"); ok {
+		t.Error("只调整过顺序时不应合并")
+	}
+	c := &model.Change{ID: 1, Category: model.Env, Key: `user\PATH`, Kind: model.Modified, Old: item("name", "Path", "value", `%A%\b;B`, "type", "REG_EXPAND_SZ"), New: item("name", "Path", "value", `%A%\b;B;X`, "type", "REG_SZ")}
+	p, err := Rebase(c, item("name", "Path", "value", `%A%\b;B;X;D`, "type", "REG_SZ"), nil, nil)
+	if err != nil || p.Old.Get("value") != `%A%\b;B;D` || p.Old.Get("type") != "REG_EXPAND_SZ" {
+		t.Error(p, err)
+	}
+	if p, err := Rebase(c, c.New, nil, nil); err != nil || p != c {
+		t.Error("没有后续改动时应原样写回", err)
+	}
+}

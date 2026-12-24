@@ -173,11 +173,14 @@ func autostart(c *Context) (model.Items, error) {
 				approved = "Run32"
 			}
 			for _, n := range names {
-				cmd, _, err := k.GetStringValue(n)
+				cmd, typ, err := k.GetStringValue(n)
 				if err != nil {
 					continue
 				}
-				a := map[string]string{"name": n, "command": imagePath(cmd), "regkey": r.name + `\` + sub, "raw": c.secretHash(cmd)}
+				a := map[string]string{"name": n, "command": imagePath(cmd), "regkey": r.name + `\` + sub, "raw": c.secretHash(cmd), "type": "REG_SZ"}
+				if typ == registry.EXPAND_SZ {
+					a["type"] = "REG_EXPAND_SZ"
+				}
 				if sub == "Run" && !startupApproved(r.hive, approved, n) {
 					a["disabled"] = "1"
 				}

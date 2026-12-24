@@ -42,6 +42,8 @@ func FindUninstaller(string) (*Uninstaller, error) { return nil, errWindows }
 func (*Uninstaller) Start(bool) error              { return errWindows }
 func Remove(*model.Change, string) error           { return errWindows }
 
+func ExplainBusy(err error, _ string) error      { return err }
+func RebootPending() []string                    { return nil }
 func CreatePoint(string) (int, time.Time, error) { return 0, time.Time{}, errWindows }
 func Agents() (map[string]string, error)         { return nil, errWindows }
 

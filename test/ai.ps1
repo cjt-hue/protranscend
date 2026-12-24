@@ -108,6 +108,27 @@ AI "setx DEMO_TWO a"; Snap; AI "setx DEMO_TWO b"; Snap
 $two = @((Json log --since 1h).entries) | Where-Object { $_.change.key -eq 'user\DEMO_TWO' -and $_.change.kind -eq 'added' }
 Check '之后又改过的值不动' (-not (Revert "$($two.change.id)" 'yes') -and (Raw DEMO_TWO) -eq 'b')
 
+# AI 覆盖 PATH 之后别的软件又正常加了一项：撤销时只还原 AI 改的部分，新加的要留下
+$before = Raw Path
+AI "setx PATH C:\ai-only"
+Snap
+$mine = @((Json log --since 1h).entries) | Where-Object { $_.change.key -eq 'user\PATH' } | Select-Object -Last 1
+$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true); $k.SetValue('Path', (Raw Path) + ';C:\later-tool', $k.GetValueKind('Path')); $k.Close()
+Check '后来加过内容时仍能撤销' (Revert "$($mine.change.id)" 'yes')
+Check 'PATH 恢复原有目录并保留后来加的' ((Raw Path) -eq "$before;C:\later-tool") (Raw Path)
+Check '值的类型没有退化' ((Get-Item $envKey).GetValueKind('Path') -eq 'ExpandString')
+
+# 版本管理工具那样只换链接目标：应当指出是链接变了，并能在内存里验证
+New-Item -ItemType Directory -Force "$w\v1", "$w\v2" | Out-Null
+Copy-Item C:\Windows\System32\whoami.exe "$w\v1\linked.exe"; Copy-Item C:\Windows\System32\hostname.exe "$w\v2\linked.exe"
+New-Item -ItemType Junction "$w\current" -Target "$w\v1" | Out-Null
+$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true); $k.SetValue('Path', (Raw Path) + ";$w\current", $k.GetValueKind('Path')); $k.Close()
+Snap
+(Get-Item "$w\current").Delete(); New-Item -ItemType Junction "$w\current" -Target "$w\v2" | Out-Null
+$c = Json cmd linked
+& $Whodid cmd linked | Out-Host
+Check '指出是链接目标变了' (@($c.steps)[0].causes[0].change.key -like 'link\*current') (@($c.steps)[0].causes | ConvertTo-Json -Depth 8 -Compress)
+
 # 第 3 级：全局包、服务、计划任务
 $ok = Revert "$($id.npm)|$($id.svc)|$($id.task)" 'yes'
 Check '撤销包、服务和任务' $ok
@@ -156,6 +177,10 @@ Write-Host ("列出文件变化用时 {0:n2} 秒" -f $t.TotalSeconds)
 Check '文件归到这次会话' (@($f.sessions).Count -eq 1 -and @($f.sessions[0].entries | Where-Object level -ne 'unknown').Count -eq 3) ($f | ConvertTo-Json -Depth 9 -Compress)
 Check '自己改的文件不算在 AI 头上' (@($f.other).Count -eq 1 -and $f.other[0].change.path -like '*mine.txt')
 $env:WHODID_TEST_CMD = 'restore'
+$lock = [IO.File]::Open("$proj\src\main.go", 'Open', 'Read', 'Read')
+Revert $s2.Substring(0, 8) 'yes' | Out-Null
+Check '文件被占用时说明是谁' ($RevertOut -match '进程号') $RevertOut
+$lock.Close()
 Check '按会话恢复文件' (Revert $s2.Substring(0, 8) 'yes')
 Check '改坏的文件已恢复' ((Get-Content "$proj\src\main.go" -Raw) -match 'func main')
 Check '删掉的文件已找回' ((Get-Content "$proj\notes.txt" -Raw).Trim() -eq '重要笔记')

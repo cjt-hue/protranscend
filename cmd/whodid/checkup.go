@@ -65,6 +65,7 @@ func probe() health.Probe {
 		Exists:    func(p string) bool { _, err := os.Stat(p); return !errors.Is(err, os.ErrNotExist) }, // 没有权限查看时当作存在
 		Listening: func(p string) bool { return err != nil || ports[p] },
 		Homes:     homes,
+		Pending:   platform.RebootPending(),
 	}
 }
 

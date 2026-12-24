@@ -70,15 +70,16 @@ func (a *app) revert(p prompter) error {
 	})
 }
 
-func (r *reverter) check(e query.Entry) error {
+// plan 检查能不能撤销，并返回实际要执行的变化。
+func (r *reverter) plan(e query.Entry) (*model.Change, error) {
 	c := e.Change
 	if revert.Owned(c, e.Result) {
-		return fmt.Errorf("它是%s时带来的，请撤销那次安装", strings.TrimSpace(e.Result.Source))
+		return nil, fmt.Errorf("它是%s时带来的，请撤销那次安装", strings.TrimSpace(e.Result.Source))
 	}
 	if d := r.d.Reverted(c.ID); d != nil {
-		return errors.New("已经撤销过")
+		return nil, errors.New("已经撤销过")
 	}
-	return revert.Check(c, r.d.State.Find(c.Category, c.Key), r.d.Changes, r.d.Results)
+	return revert.Rebase(c, r.d.State.Find(c.Category, c.Key), r.d.Changes, r.d.Results)
 }
 
 // choose 找出要撤销的变化，展示每一项会怎样，并由用户挑选。
@@ -110,13 +111,14 @@ func (r *reverter) choose() ([]query.Entry, error) {
 	var order []int64
 	for _, e := range list {
 		id := e.Change.ID
-		if err := r.check(e); err != nil {
+		p, err := r.plan(e)
+		if err != nil {
 			fmt.Fprintf(r.out, "  #%d %s\n      不能撤销：%v\n", id, e.Text, err)
 			continue
 		}
 		can[id] = e
 		order = append(order, id)
-		fmt.Fprintf(r.out, "  #%d %s\n      将会：%s\n", id, e.Text, r.effect(e.Change))
+		fmt.Fprintf(r.out, "  #%d %s\n      将会：%s\n", id, e.Text, r.effect(p, p != e.Change))
 	}
 	if len(maybe) > 0 {
 		fmt.Fprintln(r.out, "\n下面这些只是同一时期发生，不确定是不是它造成的。确认无误后可以单独写编号撤销：")
@@ -168,7 +170,7 @@ func pick(m map[int64]query.Entry, ids []int64) []query.Entry {
 }
 
 // effect 用一句话说明撤销会做什么。
-func (r *reverter) effect(c *model.Change) string {
+func (r *reverter) effect(c *model.Change, merged bool) string {
 	s := ""
 	switch {
 	case c.Category == model.Software:
@@ -181,6 +183,9 @@ func (r *reverter) effect(c *model.Change) string {
 		s = "运行 " + strings.Join(revert.Command(c), " ")
 	default:
 		s = query.Describe(revert.Inverse(c))
+		if merged {
+			s += "；之后别的改动会保留"
+		}
 	}
 	if revert.NeedsAdmin(c) {
 		s += "（需要管理员终端）"
@@ -216,9 +221,9 @@ func (r *reverter) run(list []query.Entry) error {
 }
 
 func (r *reverter) one(e query.Entry) error {
-	c := e.Change
 	// 前面几项可能改变了这一项的状态，也可能刚好有别的程序在改，所以动手前再查一次。
-	if err := r.check(e); err != nil {
+	c, err := r.plan(e)
+	if err != nil {
 		return err
 	}
 	if revert.NeedsAdmin(c) && !r.e.Sys.Elevated() {
@@ -236,7 +241,7 @@ func (r *reverter) one(e query.Entry) error {
 		}
 	default:
 		if err := platform.Restore(c, r.reveal, r.dir); err != nil {
-			return err
+			return platform.ExplainBusy(err, c.Current().Get("path"))
 		}
 	}
 	if err := r.refresh(); err != nil {

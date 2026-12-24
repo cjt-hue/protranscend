@@ -48,6 +48,13 @@ func settings(c *Context) (model.Items, error) {
 	out.Add(`proxy\user`, map[string]string{"name": "系统代理", "state": enabled, "server": redact.Text(server), "pac": redact.Text(pac),
 		"bypass": bypass, "raw": c.secretHash(server + "\n" + pac)})
 
+	for _, e := range resolve.PathEntries(c.Now) {
+		// nvm 等工具切换版本时，PATH 不变，变的是链接指向哪里。
+		if link, target := linkOf(e.Dir); link != "" {
+			out.Add(`link\`+model.NormDir(link), map[string]string{"name": link, "value": target})
+		}
+	}
+
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, internetKey+`\Connections`, registry.QUERY_VALUE); err == nil {
 		b, _, _ := k.GetBinaryValue("WinHttpSettings")
 		k.Close()
@@ -129,6 +136,21 @@ func security(*Context) (model.Items, error) {
 		out.Add("uac", map[string]string{"name": "用户账户控制（UAC）", "value": state})
 	}
 	return out, nil
+}
+
+// linkOf 找出一个目录路径里的链接（符号链接或 Junction）以及它指向的位置。
+func linkOf(dir string) (link, target string) {
+	if !filepath.IsAbs(dir) || strings.HasPrefix(dir, `\\`) { // 网络位置可能很慢
+		return "", ""
+	}
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		if t, err := os.Readlink(d); err == nil && !strings.EqualFold(filepath.Clean(t), d) {
+			return d, t
+		}
+		if filepath.Dir(d) == d {
+			return "", ""
+		}
+	}
 }
 
 // place 是一处存放全局包的目录。

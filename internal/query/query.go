@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/cjt-hue/protranscend/internal/model"
 	"github.com/cjt-hue/protranscend/internal/platform"
 	"github.com/cjt-hue/protranscend/internal/resolve"
+	"github.com/cjt-hue/protranscend/internal/revert"
 	"github.com/cjt-hue/protranscend/internal/store"
 )
 
@@ -100,6 +102,7 @@ type CmdStep struct {
 	Before *program `json:"before"`
 	After  *program `json:"after"`
 	Causes []Entry  `json:"causes"`
+	Undo   string   `json:"undo,omitempty"` // 从现在的状态里只撤掉这些原因，命令会怎样
 }
 
 // CmdAnswer 是 whodid cmd 的结果。
@@ -124,8 +127,12 @@ func (d *DB) Cmd(name, terminalPath string) CmdAnswer {
 	}
 	for _, s := range resolve.History(d.State, d.Changes, name) {
 		st := CmdStep{Before: toProgram(s.Before), After: toProgram(s.After)}
-		for _, c := range s.Changes {
+		causes := d.throughLinks(s.Changes)
+		for _, c := range causes {
 			st.Causes = append(st.Causes, d.entry(c))
+		}
+		if len(a.Steps) == 0 && s.Before != nil {
+			st.Undo = d.without(causes, s.Changes, name, s.Before)
 		}
 		a.Steps = append(a.Steps, st)
 	}
@@ -150,6 +157,83 @@ func (p *program) pathOrEmpty() string {
 		return ""
 	}
 	return p.Path
+}
+
+// throughLinks 把“链接指向的目录换了”造成的文件变化换成链接本身的变化，那才是真正改动的地方。
+func (d *DB) throughLinks(causes []*model.Change) []*model.Change {
+	var out []*model.Change
+	seen := map[int64]bool{}
+	for _, c := range causes {
+		if c.Category == model.PathExe {
+			for _, l := range d.Changes {
+				if l.SnapID == c.SnapID && l.Category == model.Setting && strings.HasPrefix(l.Key, `link\`) && model.Within(c.Current().Get("path"), l.Current().Get("name")) {
+					c = l
+					break
+				}
+			}
+		}
+		if !seen[c.ID] {
+			seen[c.ID] = true
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// without 在内存里从现在的状态撤掉这几条原因，再查一次命令。能回到原来的程序，才说明它们确实是原因。
+func (d *DB) without(causes, raw []*model.Change, name string, want *resolve.Match) string {
+	st := model.State{model.Env: model.Items{}, model.PathExe: maps.Clone(d.State[model.PathExe])}
+	for k, v := range d.State[model.Env] {
+		st[model.Env][k] = v
+	}
+	// 之后别的软件加进去的内容要保留，所以和真正撤销时一样按条目处理。
+	for i := len(raw) - 1; i >= 0; i-- {
+		c := raw[i]
+		p, err := revert.Rebase(c, st.Find(c.Category, c.Key), nil, nil)
+		if err != nil {
+			if !revert.Same(c.Category, st.Find(c.Category, c.Key), c.New) {
+				return "这项之后又被改过，没有做撤掉后的验证"
+			}
+			p = c
+		}
+		if p.Old != nil && p != c && p.Category == model.Env { // 合并出来的 PATH 要重新展开变量
+			it := *p.Old
+			it.Attrs = map[string]string{"name": p.Old.Get("name"), "value": p.Old.Get("value"), "type": p.Old.Get("type")}
+			if it.Get("type") != "REG_SZ" {
+				it.Attrs["expanded"] = d.expandLike(it.Get("value"), c.Old, c.New, p.New)
+			}
+			p = &model.Change{Category: c.Category, Key: c.Key, Old: &it}
+		}
+		st.Revert(p)
+	}
+	got := resolve.First(st, name)
+	switch {
+	case got == nil:
+		return "只撤掉这项改动，仍然找不到这个命令，说明还有别的原因"
+	case strings.EqualFold(got.Path(), want.Path()):
+		return "已在内存里验证：只撤掉这项改动，" + name + " 就会回到 " + got.Path()
+	}
+	return "只撤掉这项改动，" + name + " 会指向 " + got.Path() + "，不是原来的程序，说明还有别的改动在起作用"
+}
+
+// expandLike 展开合并后的 PATH：每一项的展开结果，从记录过的“原文 → 展开后”对应关系里取。
+func (d *DB) expandLike(raw string, items ...*model.Item) string {
+	m := map[string]string{}
+	for _, it := range items {
+		x, y := resolve.SplitPath(it.Get("value")), resolve.SplitPath(it.Get("expanded"))
+		if len(x) == len(y) {
+			for i := range x {
+				m[x[i]] = y[i]
+			}
+		}
+	}
+	list := resolve.SplitPath(raw)
+	for i, e := range list {
+		if v := m[e]; v != "" {
+			list[i] = v
+		}
+	}
+	return strings.Join(list, ";")
 }
 
 type printer struct {
@@ -215,6 +299,9 @@ func (a CmdAnswer) Text(d *DB, full bool) string {
 			p.line("时间：%s", When(e.Change, d.Now))
 			p.line("原因：%s（编号 #%d）", e.Text, e.Change.ID)
 			p.source(e.Result, "")
+		}
+		if s.Undo != "" {
+			p.line("验证：%s", s.Undo)
 		}
 	}
 	if len(a.Hidden) > 0 {

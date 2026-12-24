@@ -136,6 +136,11 @@ func describeDev(c *model.Change, name, verb string) string {
 				return "hosts 里 " + name + " 的地址 " + arrow(c.Old.Get("value"), c.New.Get("value"))
 			}
 			return "hosts " + verb + " " + name + "，指向 " + it.Get("value")
+		case "link":
+			if c.Kind == model.Modified {
+				return "目录链接 " + name + " 的目标 " + arrow(c.Old.Get("value"), c.New.Get("value"))
+			}
+			return verb + "目录链接 " + name + "，指向 " + it.Get("value")
 		}
 		return name + " " + arrow(c.Old.Get("value"), c.New.Get("value"))
 	case model.Security:
@@ -218,7 +223,7 @@ func describeEnv(c *model.Change, name, verb string) string {
 	scope := scopes[c.Key[:strings.IndexByte(c.Key, '\\')]]
 	label := scope + "环境变量 " + name
 	if name = strings.ToUpper(name); name == "PATH" {
-		if c.Old.Get("type") != c.New.Get("type") && c.New.Get("type") == "REG_SZ" {
+		if c.Old.Get("type") != c.New.Get("type") && c.New.Get("type") == "REG_SZ" && strings.Contains(c.New.Get("value"), "%") {
 			return scope + " PATH 的类型被改成 REG_SZ，其中的 %变量% 不再展开，对应目录全部失效"
 		}
 		added, removed, reordered := resolve.PathDelta(pathOf(c.Old), pathOf(c.New))
@@ -250,7 +255,11 @@ func describeEnv(c *model.Change, name, verb string) string {
 			parts = append(parts, "目录顺序改变")
 		}
 		if len(parts) == 0 {
-			parts = append(parts, "写法有改动，实际目录不变")
+			if c.Old.Get("value") == c.New.Get("value") {
+				parts = append(parts, "内容没变，类型 "+arrow(c.Old.Get("type"), c.New.Get("type")))
+			} else {
+				parts = append(parts, "写法有改动，实际目录不变")
+			}
 		}
 		s := scope + " PATH " + strings.Join(parts, "；")
 		// setx 会把超过 1024 个字符的内容直接截断。

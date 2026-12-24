@@ -28,6 +28,7 @@ type Probe struct {
 	Exists    func(path string) bool
 	Listening func(port string) bool // 本机有没有程序在用这个端口
 	Homes     map[string]string      // 名称以 _HOME 结尾的环境变量
+	Pending   []string               // 要等重启才会完成的更新和文件替换
 }
 
 // Check 检查当前状态里常见的环境问题。
@@ -52,6 +53,15 @@ func Check(st model.State, p Probe) []Issue {
 				Meaning: "用到变量的那些目录全部失效，里面的命令会找不到", Category: model.Env, Keys: []string{k}})
 		}
 	}
+	for _, scope := range []string{"system", "user"} {
+		// setx 会在 1024 个字符处截断，之后的目录全部丢失，最后一项往往只剩半截。
+		k := scope + `\PATH`
+		it := st.Find(model.Env, k)
+		if n := len([]rune(it.Get("value"))); n == 1023 || n == 1024 {
+			out = append(out, Issue{Title: map[string]string{"system": "系统", "user": "用户"}[scope] + " PATH 正好在 1024 个字符处断开，很可能被 setx 截断过", Severity: Serious,
+				Meaning: "后面的目录都丢了，其中的命令会找不到", Category: model.Env, Keys: []string{k}})
+		}
+	}
 	if len(missing) > 0 {
 		out = append(out, Issue{Title: fmt.Sprintf("PATH 里有 %d 个目录已经不存在", len(missing)), Severity: Ignore, Items: missing, Meaning: "通常是卸载软件后留下的，一般不影响使用"})
 	}
@@ -66,6 +76,10 @@ func Check(st model.State, p Probe) []Issue {
 	}
 	if len(homes) > 0 {
 		out = append(out, Issue{Title: "有环境变量指向不存在的目录", Severity: Notice, Items: homes, Meaning: "用到它们的开发工具会报错"})
+	}
+
+	if len(p.Pending) > 0 {
+		out = append(out, Issue{Title: "有更新或文件替换要等重启后才会完成", Severity: Notice, Items: p.Pending, Meaning: "刚装完或刚卸载的软件行为异常时，先重启再判断"})
 	}
 
 	// 代理

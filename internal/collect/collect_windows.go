@@ -234,16 +234,17 @@ func env(c *Context) (model.Items, error) {
 	out := model.Items{}
 	add := func(scope string, vars map[string]envValue, lookup func(string) (string, bool)) {
 		for n, v := range vars {
-			a := map[string]string{"name": v.name}
+			// 类型一定要记：REG_EXPAND_SZ 变成 REG_SZ 后，%SystemRoot% 之类不再展开，是 PATH 失效的常见原因。
+			a := map[string]string{"name": v.name, "type": "REG_SZ"}
+			if v.expandable {
+				a["type"] = "REG_EXPAND_SZ"
+			}
 			if redact.PlainEnv(n) {
 				a["value"] = v.value
 				if v.expandable {
 					if e := resolve.Expand(v.value, lookup); e != v.value {
 						a["expanded"] = e
 					}
-				} else if strings.Contains(v.value, "%") {
-					// 类型写错时 %SystemRoot% 之类不会展开，是 PATH 失效的常见原因。
-					a["type"] = "REG_SZ"
 				}
 			} else {
 				a["hash"] = c.secretHash(v.value)
