@@ -33,7 +33,8 @@ $sw = [Diagnostics.Stopwatch]::StartNew(); $n = $n0
 while ($n -le $n0 -and $sw.Elapsed.TotalSeconds -lt 80) { Start-Sleep 3; $n = @(Last | ConvertFrom-Json).Count }
 Check 'AI 工具启动后自动建立还原点' ($n -gt $n0) (Get-Content "$env:LOCALAPPDATA\whodid\watch.log" -Raw)
 Write-Host ("{0:n0} 秒后看到" -f $sw.Elapsed.TotalSeconds)
-while (-not (Get-Content "$env:LOCALAPPDATA\whodid\watch.log" -Raw) -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep 3 }
+# 日志里还会有别的行，要等到这一行出现：系统里先看得到还原点，日志稍后才写。
+while ((Get-Content "$env:LOCALAPPDATA\whodid\watch.log" -Raw) -notmatch 'Claude Code 启动' -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep 3 }
 Get-Content "$env:LOCALAPPDATA\whodid\watch.log" | Out-Host
 Write-Host ("{0:n0} 秒后写了日志" -f $sw.Elapsed.TotalSeconds)
 Check '记下了是谁启动的' ((Get-Content "$env:LOCALAPPDATA\whodid\watch.log" -Raw) -match 'Claude Code 启动，已建立还原点')
