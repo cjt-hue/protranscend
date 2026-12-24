@@ -70,7 +70,7 @@ func openDB(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema + fileSchema); err != nil {
+	if err := migrate(db, migrations); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("打开数据库 %s: %w", path, err)
 	}

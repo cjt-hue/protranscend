@@ -21,7 +21,7 @@ $last = { Get-ComputerRestorePoint | Sort-Object SequenceNumber | Select-Object 
 $a = & $last; Checkpoint-Computer -Description '%s' -RestorePointType MODIFY_SETTINGS; $b = & $last
 if (-not $b) { throw 'none' }
 @{ seq = $b.SequenceNumber; new = (-not $a -or $a.SequenceNumber -ne $b.SequenceNumber); at = $b.ConvertToDateTime($b.CreationTime).ToUniversalTime().ToString('o') } | ConvertTo-Json -Compress`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", fmt.Sprintf(script, strings.ReplaceAll(name, "'", "''")))
+	cmd := exec.Command(winapi.System("powershell"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", fmt.Sprintf(script, strings.ReplaceAll(name, "'", "''")))
 	cmd.SysProcAttr = winapi.HideWindow()
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

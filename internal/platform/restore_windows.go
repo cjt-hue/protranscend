@@ -161,7 +161,7 @@ func Remove(c *model.Change, dir string) error {
 		}
 		_ = run("sc.exe", "stop", name) // 没在运行时会失败，不影响删除
 	case model.Task:
-		out, err := exec.Command("schtasks.exe", "/query", "/xml", "/tn", name).Output()
+		out, err := exec.Command(winapi.System("schtasks.exe"), "/query", "/xml", "/tn", name).Output()
 		if err != nil {
 			return fmt.Errorf("备份计划任务: %w", err)
 		}
@@ -170,7 +170,7 @@ func Remove(c *model.Change, dir string) error {
 		}
 	}
 	// npm、code 等是批处理文件，LookPath 会按 PATHEXT 找到它们；名称已经检查过格式。
-	cmd := exec.Command(args[0], args[1:]...)
+	cmd := exec.Command(winapi.System(args[0]), args[1:]...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("运行 %s: %w", strings.Join(args, " "), err)
@@ -247,7 +247,7 @@ func (u *Uninstaller) Start(quiet bool) error {
 		args += " /qn /norestart"
 	}
 	verb, _ := windows.UTF16PtrFromString("open")
-	exe, err := windows.UTF16PtrFromString(u.exe)
+	exe, err := windows.UTF16PtrFromString(winapi.System(u.exe))
 	if err != nil {
 		return err
 	}

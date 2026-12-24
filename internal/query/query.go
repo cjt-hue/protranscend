@@ -25,6 +25,7 @@ type DB struct {
 	State   model.State
 	Changes []*model.Change // 全部变化，旧的在前
 	Results map[int64]*attribute.Result
+	Marks   []store.Mark // 用户的标记，用来划分改动的分组
 }
 
 // Load 读取全部历史。变化总量不大（通常每月几百到几千条），一次读完更简单。
@@ -48,7 +49,11 @@ func Load(s *store.Store, now time.Time) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db := &DB{Now: now, First: stats.First, State: st, Changes: cs, Results: make(map[int64]*attribute.Result, len(bodies))}
+	marks, err := s.Marks()
+	if err != nil {
+		return nil, err
+	}
+	db := &DB{Marks: marks, Now: now, First: stats.First, State: st, Changes: cs, Results: make(map[int64]*attribute.Result, len(bodies))}
 	for id, b := range bodies {
 		var r attribute.Result
 		if err := json.Unmarshal(b, &r); err != nil {

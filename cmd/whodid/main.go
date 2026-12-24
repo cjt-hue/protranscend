@@ -45,6 +45,9 @@ AI 改了什么
   whodid revert Anaconda     列出某个软件或 AI 工具造成的变化，挑选后撤销
   whodid point               建一个系统还原点；增强模式下 AI 工具启动时会自动建（whodid point off 可关闭）
 
+标记
+  whodid mark start 任务名    记下开始；结束时用 mark end，之后 whodid diff 任务名 只看这段时间
+
 保护文件
   whodid protect D:\项目     备份一个文件夹，之后持续保存历史版本；不写文件夹时列出已保护的
   whodid files --since 7d    每次 AI 会话改了哪些文件
@@ -253,8 +256,8 @@ func run(args []string, out, warn io.Writer) error {
 	case "diff":
 		return a.withStore(func(s *store.Store, _ engine.System) error { return a.diff(s) })
 	case "mark":
-		return a.withStore(func(s *store.Store, sys engine.System) error {
-			name := strings.TrimSpace(strings.Join(a.args, " "))
+		err := a.withStore(func(s *store.Store, sys engine.System) error {
+			name := markName(a.args)
 			if name == "" {
 				return a.listMarks(s)
 			}
@@ -264,9 +267,17 @@ func run(args []string, out, warn io.Writer) error {
 			if err := s.AddMark(name, time.Now()); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "已记下“%s”。以后运行 whodid diff \"%s\" 就能看到和现在的区别\n", name, name)
+			if !*quiet {
+				fmt.Fprintf(out, "已记下“%s”。以后运行 whodid diff \"%s\" 就能看到区别\n", name, strings.TrimSuffix(strings.TrimSuffix(name, markStart), markEnd))
+			}
 			return nil
 		})
+		// 给 AI 工具的钩子用时加 --quiet：记录失败也不能让钩子报错，以免卡住 AI。
+		if err != nil && *quiet {
+			fmt.Fprintln(warn, "提示：没能记下标记：", err)
+			return nil
+		}
+		return err
 	case "snap":
 		return a.withStore(func(s *store.Store, sys engine.System) error {
 			o, err := a.snap(s, sys, "手动")
@@ -415,6 +426,20 @@ func (a *app) diff(s *store.Store) error {
 		}
 		label = marks[0].Name
 	}
+	// 有“名称 开始 / 结束”这一对标记时，只看这两个时刻之间。
+	var end time.Time
+	for _, m := range marks {
+		if m.Name == label+markStart {
+			label = m.Name
+			for _, e := range marks {
+				if e.Name == strings.TrimSuffix(label, markStart)+markEnd && e.At.After(m.At) {
+					end = e.At
+					break
+				}
+			}
+			break
+		}
+	}
 	t, err := query.ParseTime(label, d.Now, marks)
 	if err != nil {
 		return err
@@ -425,6 +450,12 @@ func (a *app) diff(s *store.Store) error {
 	}
 	if err != nil {
 		return err
+	}
+	if !end.IsZero() {
+		if d.State, err = s.StateAt(end); err != nil {
+			return err
+		}
+		label = strings.TrimSuffix(label, markStart) + " 期间"
 	}
 	list := d.Compare(from, a.all)
 	return a.print(list, func() string { return query.CompareText(d, "“"+label+"”（"+query.Clock(t, d.Now)+"）", list) })

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +36,8 @@ func console() prompter {
 		return strings.TrimSpace(s)
 	}}
 }
+
+var reGroup = regexp.MustCompile(`^g\d+$`)
 
 // reverter 执行一次撤销。
 type reverter struct {
@@ -98,7 +101,20 @@ func (r *reverter) choose() ([]query.Entry, error) {
 		}
 		list = append(list, e)
 	}
-	if !byID {
+	group := len(r.args) == 1 && reGroup.MatchString(r.args[0])
+	if group {
+		byID = false
+		list = nil
+		for _, s := range r.d.AI(time.Time{}, "").Sessions {
+			if s.Group == r.args[0] {
+				list = s.Entries
+			}
+		}
+		if list == nil {
+			return nil, fmt.Errorf("没有找到分组 %s，可以用 whodid ai 查看", r.args[0])
+		}
+	}
+	if !byID && !group {
 		name := strings.Join(r.args, " ")
 		if list, maybe = r.d.Match(name); len(list)+len(maybe) == 0 {
 			return nil, fmt.Errorf("没有找到与“%s”有关的变化，可以用 whodid log 查看名称", name)

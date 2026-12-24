@@ -147,9 +147,9 @@ func Uninstall(say func(string)) error {
 				return err
 			}
 			// 正在运行的程序不能删除自己，等它退出后由另一个进程删除。
-			cmd := exec.Command("cmd.exe")
+			cmd := exec.Command(winapi.System("cmd.exe"))
 			cmd.SysProcAttr = winapi.HideWindow()
-			cmd.SysProcAttr.CmdLine = fmt.Sprintf(`cmd.exe /d /c "ping -n 3 127.0.0.1 >nul & del "%s" & rmdir "%s""`, p, dir)
+			cmd.SysProcAttr.CmdLine = fmt.Sprintf(`cmd.exe /d /c ""%s" -n 3 127.0.0.1 >nul & del "%s" & rmdir "%s""`, winapi.System("ping"), p, dir)
 			if err := cmd.Start(); err != nil {
 				return err
 			}
@@ -266,7 +266,7 @@ func createTask(exe string) error {
 }
 
 func run(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(winapi.System(name), args...)
 	cmd.SysProcAttr = winapi.HideWindow()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%s %s: %w：%s", name, args[0], err, strings.TrimSpace(string(out)))

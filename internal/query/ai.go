@@ -14,6 +14,7 @@ import (
 
 // Session 是一次 AI 会话造成的全部变化。
 type Session struct {
+	Group   string    `json:"group"` // 整组撤销时用的名称
 	ID      string    `json:"id,omitempty"`
 	Point   time.Time `json:"restorePoint,omitzero"` // 会话开始前最近的系统还原点
 	Files   int       `json:"files,omitempty"`       // 受保护的文件夹里改了多少个文件
@@ -33,6 +34,19 @@ type AIAnswer struct {
 // AI 列出一段时间内由 AI 工具造成的变化，最近的会话在前。
 func (d *DB) AI(since time.Time, name string) AIAnswer {
 	var a AIAnswer
+	// 同一个会话里相隔很久、或被用户的标记隔开的改动，多半是两件事，分开成组。
+	const idle = 10 * time.Minute
+	cut := func(a, b time.Time) bool {
+		if b.Sub(a) > idle {
+			return true
+		}
+		for _, m := range d.Marks {
+			if m.At.After(a) && !m.At.After(b) {
+				return true
+			}
+		}
+		return false
+	}
 	byKey := map[string]*Session{}
 	for _, c := range d.Changes {
 		r := d.Results[c.ID]
@@ -50,8 +64,8 @@ func (d *DB) AI(since time.Time, name string) AIAnswer {
 		}
 		key := ag.Name + "\x00" + ag.Session
 		s := byKey[key]
-		if s == nil {
-			s = &Session{ID: ag.Session, Agent: ag.Name, First: c.When()}
+		if s == nil || cut(s.Last, c.When()) {
+			s = &Session{Group: fmt.Sprint("g", c.ID), ID: ag.Session, Agent: ag.Name, First: c.When()}
 			byKey[key] = s
 			a.Sessions = append(a.Sessions, s)
 		}
@@ -126,6 +140,9 @@ func AIText(d *DB, a AIAnswer, since time.Time, all bool) string {
 			when += " 到 " + l
 		}
 		p.line("%s（%s，%d 处变化）", head, when, len(s.Entries))
+		if len(s.Entries) > 1 {
+			p.line("  整组撤销（可以再挑选）：whodid revert %s", s.Group)
+		}
 		if !s.Point.IsZero() {
 			p.line("  之前的系统还原点：%s（需要整体退回时，运行 rstrui.exe 选择它）", Clock(s.Point, d.Now))
 		}
