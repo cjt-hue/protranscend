@@ -1,0 +1,51 @@
+name: 实验
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['test/attribution.ps1', 'test/packages.ps1', 'test/faults.ps1', 'test/score/**', '.github/workflows/experiment.yml']
+permissions: { contents: read }
+jobs:
+  faults:
+    strategy:
+      fail-fast: false
+      matrix: { sysmon: ['', '-Sysmon'] }
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - { run: ./build.ps1, shell: pwsh }
+      - { run: './test/faults.ps1 ${{ matrix.sysmon }}', shell: pwsh }
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: single, args: -Mode single -Sysmon }
+          - { name: pair, args: -Mode pair }
+          - { name: pair-sysmon, args: -Mode pair -Sysmon }
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - { run: ./build.ps1, shell: pwsh }
+      - run: ./test/attribution.ps1 ${{ matrix.args }} -Out ${{ matrix.name }}.json
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.name }}', path: '${{ matrix.name }}.json' }
+  score:
+    needs: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: go run ./test/score single.json pair.json
+      - run: go run ./test/score single.json pair-sysmon.json
