@@ -64,6 +64,7 @@ func main() {
 			labels[name] = append(labels[name], strings.ToLower(r.Files[0]))
 		}
 		for _, e := range r.Entries {
+			fmt.Printf("单独  %-16s %-9s %-60.60s %s 附带=%v\n", name, e.Change.Category, e.Change.Key, e.Text, e.Change.Derived())
 			for _, f := range facts(e.Change) {
 				if owners[f] == nil {
 					owners[f] = map[string]bool{}
@@ -126,6 +127,7 @@ func main() {
 				all.unknown++
 				fmt.Printf("不确定 %-9s %-60.60s 应为 %s\n", e.Change.Category, e.Change.Key, who)
 			case match(res, labels[who]):
+				fmt.Printf("正确  %-9s %-60.60s %s（%v）\n", e.Change.Category, e.Change.Key, res.Source, res.Level)
 				t.right++
 				all.right++
 				if res.Level == attribute.High {
@@ -150,6 +152,9 @@ func main() {
 			row(string(c), *t)
 		}
 	}
+	if t := per[model.Software]; t != nil { // 软件条目本身写着名字，不算本事，单独看其余类别
+		row("除软件外", tally{all.right - t.right, all.wrong - t.wrong, all.unknown - t.unknown, all.base - t.base})
+	}
 	row("合计", all)
 	fmt.Printf("可信度为高的：正确 %d，错误 %d\n", high.right, high.wrong)
 	fmt.Printf("不计入：两个软件都会造成的 %d 条，没有标准答案的 %d 条\n", mixed, noTruth)
@@ -157,6 +162,9 @@ func main() {
 
 func match(r *attribute.Result, labels []string) bool {
 	s := strings.ToLower(r.Source)
+	if s == "" {
+		return false
+	}
 	for _, l := range labels {
 		if l != "" && (s == l || strings.Contains(s, l) || strings.Contains(l, s)) {
 			return true

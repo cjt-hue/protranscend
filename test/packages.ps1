@@ -1,28 +1,33 @@
 # 实验用的安装包：都从各自的 GitHub 发布页下载最新版。
 # 名称、仓库、文件名规则、静默参数（msi 不需要）
+# 特意选了会改 PATH、装服务、驱动、自启项的软件，只登记自己的软件太容易判断。
 $Msi = @(
-    @('pandoc', 'jgm/pandoc', 'windows-x86_64\.msi$'),
     @('neovim', 'neovim/neovim', 'win64\.msi$'),
-    @('drawio', 'jgraph/drawio-desktop', '\.msi$'),
-    @('flameshot', 'flameshot-org/flameshot', 'win64\.msi$'),
-    @('mumble', 'mumble-voip/mumble', 'client.*x64\.msi$'),
-    @('starship', 'starship/starship', 'x86_64-pc-windows-msvc\.msi$'),
     @('nushell', 'nushell/nushell', 'x86_64-pc-windows-msvc\.msi$'),
-    @('gitextensions', 'gitextensions/gitextensions', '\.msi$'),
+    @('gsudo', 'gerardog/gsudo', 'x64\.msi$'),
+    @('windows_exporter', 'prometheus-community/windows_exporter', 'amd64\.msi$'),
+    @('winfsp', 'winfsp/winfsp', '\.msi$'),
+    @('starship', 'starship/starship', 'x86_64-pc-windows-msvc\.msi$'),
+    @('pandoc', 'jgm/pandoc', 'windows-x86_64\.msi$'),
+    @('dokany', 'dokan-dev/dokany', 'Dokan_x64\.msi$'),
     @('cppcheck', 'danmar/cppcheck', '\.msi$'),
-    @('sqlitebrowser', 'sqlitebrowser/sqlitebrowser', 'win64\.msi$')
+    @('gitextensions', 'gitextensions/gitextensions', '(?<!arm64.*)\.msi$'),
+    @('flameshot', 'flameshot-org/flameshot', 'win64\.msi$'),
+    @('drawio', 'jgraph/drawio-desktop', '\.msi$')
 )
 $Exe = @(
+    @('nvm', 'coreybutler/nvm-windows', 'nvm-setup\.exe$', '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES'),
+    @('wezterm', 'wez/wezterm', 'setup\.exe$', '/VERYSILENT /NORESTART'),
+    @('vigembus', 'nefarius/ViGEmBus', '\.exe$', '/exenoui /qn /norestart'),
+    @('synctrayzor', 'GermanCoding/SyncTrayzor', 'x64.*\.exe$', '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES'),
+    @('espanso', 'espanso/espanso', 'Win-Installer-x86_64\.exe$', '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES'),
+    @('autohotkey', 'AutoHotkey/AutoHotkey', 'setup\.exe$', '/silent'),
+    @('naps2', 'cyanfish/naps2', 'win-x64\.exe$', '/VERYSILENT /NORESTART'),
+    @('mumble', 'mumble-voip/mumble', 'client.*x64\.exe$', '/quiet /norestart'),
     @('notepad++', 'notepad-plus-plus/notepad-plus-plus', 'Installer\.x64\.exe$', '/S'),
     @('sharex', 'ShareX/ShareX', 'setup.*\.exe$', '/VERYSILENT /NORESTART /NORUN'),
     @('winmerge', 'WinMerge/winmerge', 'x64-Setup\.exe$', '/VERYSILENT /NORESTART'),
-    @('wezterm', 'wez/wezterm', 'setup\.exe$', '/VERYSILENT /NORESTART'),
-    @('greenshot', 'greenshot/greenshot', 'INSTALLER.*\.exe$', '/VERYSILENT /NORESTART'),
-    @('imagemagick', 'ImageMagick/ImageMagick', 'Q16-HDRI-x64-dll\.exe$', '/VERYSILENT /NORESTART /TASKS=modifypath'),
-    @('autohotkey', 'AutoHotkey/AutoHotkey', 'setup\.exe$', '/silent'),
-    @('naps2', 'cyanfish/naps2', 'win-x64\.exe$', '/VERYSILENT /NORESTART'),
-    @('handbrake', 'HandBrake/HandBrake', 'x86_64-Win_GUI\.exe$', '/S'),
-    @('altsnap', 'RamonUnch/AltSnap', 'x64.*inst\.exe$', '/S')
+    @('handbrake', 'HandBrake/HandBrake', 'x86_64-Win_GUI\.exe$', '/S')
 )
 
 function Get-Packages { # 并行下载，返回 名称 → 文件和参数
@@ -47,6 +52,6 @@ function Start-Package($p) {
     else { Start-Process $p.File $p.Args -PassThru }
 }
 function Wait-Package($name, $proc) {
-    if (-not $proc.WaitForExit(150000)) { Write-Host "$name 超时未结束"; return }
+    if (-not $proc.WaitForExit(90000)) { Write-Host "$name 超时未结束"; return }
     Write-Host "$name 退出码 $($proc.ExitCode)"
 }
